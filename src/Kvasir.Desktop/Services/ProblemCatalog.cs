@@ -38,6 +38,7 @@ public static class ProblemCatalog
             "database" => new(code, UiText.Get("DatabaseErrorTitle"), UiText.Get("DatabaseErrorCause"), UiText.Get("DatabaseErrorRecovery"), ProblemAction.Diagnostics, UiText.Get("OpenService")),
             "source" => new(code, UiText.Get("SourceErrorTitle"), UiText.Get("SourceErrorCause"), UiText.Get("SourceErrorRecovery"), ProblemAction.Diagnostics, UiText.Get("OpenService")),
             "sound-import" => new(code, UiText.Get("EffectImportErrorTitle"), text.Trim()[..Math.Min(text.Trim().Length, 500)], UiText.Get("EffectImportErrorRecovery")),
+            "track-file" => new(code, UiText.Get("TrackFileErrorTitle"), UiText.Get("TrackFileErrorCause"), UiText.Get("TrackFileErrorRecovery")),
             "soundboard" => new(code, UiText.Get("SoundboardErrorTitle"), text.Trim()[..Math.Min(text.Trim().Length, 500)], UiText.Get("SoundboardErrorRecovery")),
             "source-timeout" => new(code, UiText.Get("SourceTimeoutTitle"), UiText.Get("SourceTimeoutCause"), UiText.Get("SourceTimeoutRecovery")),
             "conversion-timeout" => new(code, UiText.Get("ConversionTimeoutTitle"), UiText.Get("ConversionTimeoutCause"), UiText.Get("ConversionTimeoutRecovery"), ProblemAction.Diagnostics, UiText.Get("OpenService")),

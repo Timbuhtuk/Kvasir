@@ -110,6 +110,15 @@ public partial class MainWindow
     {
         var target = (ItemsControl)sender;
         Point point = e.GetPosition(target);
+        if (e.Data.GetDataPresent(DataFormats.FileDrop, false))
+        {
+            var fileSite = GetFileDropPaths(e).Length > 0 ? FindPlaylistFileDrop(target, point) : null;
+            ShowPlaylistDrop(fileSite);
+            e.Effects = fileSite?.Effect ?? DragDropEffects.None;
+            e.Handled = true;
+            return;
+        }
+
         var drag = GetPlaylistDrag(e);
         var site = drag == null ? null : FindPlaylistDrop(target, drag, point);
         if (site != null && (e.AllowedEffects & site.Effect) == 0) site = null;
@@ -129,6 +138,16 @@ public partial class MainWindow
     {
         ClearPlaylistDrop();
         var target = (ItemsControl)sender;
+        if (e.Data.GetDataPresent(DataFormats.FileDrop, false))
+        {
+            string[] files = GetFileDropPaths(e);
+            var fileSite = files.Length > 0 ? FindPlaylistFileDrop(target, e.GetPosition(target)) : null;
+            e.Effects = fileSite?.Effect ?? DragDropEffects.None;
+            e.Handled = true;
+            if (fileSite != null) await _viewModel.ImportTrackFilesAsync(files, fileSite.Id);
+            return;
+        }
+
         var drag = GetPlaylistDrag(e);
         var site = drag == null ? null : FindPlaylistDrop(target, drag, e.GetPosition(target));
         e.Effects = site != null && (e.AllowedEffects & site.Effect) != 0 ? site.Effect : DragDropEffects.None;
@@ -144,6 +163,38 @@ public partial class MainWindow
             foreach (var column in PlaylistTrackGrid.Columns) column.SortDirection = null;
             await _viewModel.MovePlaylistTrackAsync(drag.TrackId, site.Id, site.After);
         }
+    }
+
+    private PlaylistDropSite? FindPlaylistFileDrop(ItemsControl target, Point point)
+    {
+        if (target is DataGrid)
+            return _viewModel.SelectedPlaylist is { } selected ? new(target, selected.Id, DragDropEffects.Copy) : null;
+        if (target.InputHitTest(point) is DependencyObject source &&
+            ItemsControl.ContainerFromElement(target, source) is ListBoxItem { Content: PlaylistItem playlist } item)
+            return new(item, playlist.Id, DragDropEffects.Copy);
+        return null;
+    }
+
+    private void QueueFiles_DragOver(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop, false)) return;
+        bool canDrop = GetFileDropPaths(e).Length > 0;
+        QueueFileDropHighlight.Visibility = canDrop ? Visibility.Visible : Visibility.Collapsed;
+        e.Effects = canDrop ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void QueueFiles_DragLeave(object sender, DragEventArgs e) =>
+        QueueFileDropHighlight.Visibility = Visibility.Collapsed;
+
+    private async void QueueFiles_Drop(object sender, DragEventArgs e)
+    {
+        QueueFileDropHighlight.Visibility = Visibility.Collapsed;
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop, false)) return;
+        string[] files = GetFileDropPaths(e);
+        e.Effects = files.Length > 0 ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+        if (files.Length > 0) await _viewModel.ImportTrackFilesAsync(files);
     }
 
     private void ShowPlaylistDrop(PlaylistDropSite? site)

@@ -28,7 +28,7 @@ Entities <- Application <- Infrastructure
 - `Kvasir.Configuration` определяет общую папку `%LOCALAPPDATA%\Kvasir` через `Environment.SpecialFolder.LocalApplicationData`, путь конфигурации и расположение исполняемых зависимостей. Пульт и бот используют один файл независимо от каталога установки и рабочего checkout. Существующий файл не заменяется шаблоном.
 - `src/Kvasir/DesktopControl/DesktopControlService.cs` — входной адаптер локального оператора. Он получает серверы/голосовые каналы через NetCord, а действия выполняет через существующие `GuildService`, `MusicClientService`, `IMusicLibrary`, `IMediaCache` и `IMusicDiagnostics`. Discord Components V2 и WPF работают с теми же экземплярами сервисов и данными.
 - Имя канала и ключ сеанса случайны и передаются дочернему процессу через окружение. Сервер и клиент используют `PipeOptions.CurrentUserOnly`. Локальный оператор считается администратором; заказчиком и автором его подборок служит Discord ID бота. Правила участников Discord сохраняются.
-- `vendor/nuget` содержит Tessera.WpfStyles 0.1.0 для сборки из чистого клона. Лицензии MIT/OFL находятся рядом и включаются в публикацию WPF.
+- `vendor/nuget` содержит Odradek.WpfStyles 0.3.0 для сборки из чистого клона. Лицензии MIT/OFL находятся рядом и включаются в публикацию WPF.
 
 Схема управления: `WPF → Kvasir.Control / named pipe → DesktopControlService → существующие сервисы Application / Infrastructure`. Транспорт не сохраняет вторую очередь; WPF обновляет снимок каждые две секунды, после команды — сразу. Изменяющие команды после разрыва связи автоматически не повторяются.
 

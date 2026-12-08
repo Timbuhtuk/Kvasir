@@ -54,7 +54,8 @@ internal static partial class Program
         using var service = new DesktopControlService(gateway, connector, guilds, library, provider.GetRequiredService<PlaylistImportService>(),
             provider.GetRequiredService<IMusicDiagnostics>(), provider.GetRequiredService<IMediaCache>(),
             new SoundboardLibrary(new SoundEffectDecoder(), Path.Combine(root, "playlist-import-soundboard")),
-            provider.GetRequiredService<IVideoFinderService>(), mediaActivity, provider.GetRequiredService<TrackService>());
+            provider.GetRequiredService<IVideoFinderService>(), mediaActivity, provider.GetRequiredService<TrackService>(),
+            provider.GetRequiredService<LocalTrackLibrary>());
         var handle = typeof(DesktopControlService).GetMethod("HandleAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
         Task<ControlResponse> Send(ControlRequest request) =>
             (Task<ControlResponse>)handle.Invoke(service, [request, CancellationToken.None])!;

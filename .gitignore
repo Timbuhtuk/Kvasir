@@ -194,7 +194,7 @@ PublishScripts/
 
 # NuGet Packages
 *.nupkg
-!vendor/nuget/Tessera.WpfStyles.0.3.0.nupkg
+!vendor/nuget/Odradek.WpfStyles.0.3.0.nupkg
 # NuGet Symbol Packages
 *.snupkg
 # The packages folder can be ignored because of Package Restore

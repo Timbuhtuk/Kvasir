@@ -262,13 +262,13 @@ public partial class MainWindow : Window
     private static bool IsEffectFile(string path) =>
         EffectFileExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
-    private string[] GetEffectDropFiles(DragEventArgs e) =>
+    private string[] GetFileDropPaths(DragEventArgs e) =>
         _viewModel.GuildEnabled && (e.AllowedEffects & DragDropEffects.Copy) != 0 &&
-        e.Data.GetData(DataFormats.FileDrop) is string[] files ? files : [];
+        e.Data.GetData(DataFormats.FileDrop, false) is string[] files ? files : [];
 
     private void Soundboard_DragOver(object sender, DragEventArgs e)
     {
-        bool canDrop = GetEffectDropFiles(e).Any(IsEffectFile);
+        bool canDrop = GetFileDropPaths(e).Any(IsEffectFile);
         EffectDropHighlight.Visibility = canDrop ? Visibility.Visible : Visibility.Collapsed;
         e.Effects = canDrop ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
@@ -280,7 +280,7 @@ public partial class MainWindow : Window
     private async void Soundboard_Drop(object sender, DragEventArgs e)
     {
         EffectDropHighlight.Visibility = Visibility.Collapsed;
-        string[] files = GetEffectDropFiles(e).Where(IsEffectFile).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        string[] files = GetFileDropPaths(e).Where(IsEffectFile).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         e.Effects = files.Length > 0 ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
         if (files.Length > 0) await _viewModel.ImportEffectsAsync(files);

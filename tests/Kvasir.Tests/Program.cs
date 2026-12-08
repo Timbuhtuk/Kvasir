@@ -42,6 +42,7 @@ internal static partial class Program
             {
                 await TestFfmpegAsync(root);
                 await TestVoiceLibrariesAsync();
+                await TestLocalTrackFilesAsync(root);
                 await TestYtDlpProcessAsync(root);
                 Console.WriteLine($"PASS: {_assertions} assertions; FFmpeg, yt-dlp, Opus and DAVE.");
                 return;
@@ -61,6 +62,7 @@ internal static partial class Program
             ServiceCollection services = new(); services.AddSingleton<IConfiguration>(config);
             services.AddDbContext<DiscordMusicDBContext>(o => o.UseSqlite("Data Source=" + Path.Combine(root, "test.db")));
             services.AddSingleton<IMusicPreferences, MusicPreferences>(); services.AddSingleton<IAudioDownloaderService, FakeDownloader>();
+            services.AddSingleton(provider => new LocalTrackLibrary(provider.GetRequiredService<IServiceScopeFactory>(), Path.Combine(root, "local-tracks")));
             services.AddSingleton<IAudioNormalizer, FakeNormalizer>(); services.AddSingleton<IMediaCache, MediaCacheService>();
             services.AddSingleton<TrackService>();
             services.AddSingleton<PlaylistImportService>();
@@ -133,7 +135,8 @@ internal static partial class Program
         await db.Database.MigrateAsync();
         var repo = new SongRepository(db, provider.GetRequiredService<IVideoFinderService>(), provider.GetRequiredService<IMediaCache>());
         var song = await repo.GetByIdAsync(42);
-        Check(song is { Name: "Legacy track", IsDownloaded: false, Views: 7 }, "SQLite upgrade preserves existing songs and backfills the new column");
+        Check(song is { Name: "Legacy track", IsDownloaded: false, LocalSource: null, Views: 7 },
+            "SQLite upgrade preserves existing tracks without a local source");
         Check(await db.Playlists.SingleAsync() is { Name: "Legacy playlist", IsLocal: false, IsPublic: true },
             "Existing playlists keep their visibility when upgraded");
         Check(await repo.IncrementViewsAsync(song!), "EF Core translates and executes the view counter update");

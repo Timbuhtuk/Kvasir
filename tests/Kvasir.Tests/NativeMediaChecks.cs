@@ -171,7 +171,9 @@ internal static partial class Program
         await db.SaveChangesAsync(token);
         await File.WriteAllTextAsync(path, "Nonempty corrupt audio fixture", token);
 
-        var cache = new MediaCacheService(provider.GetRequiredService<IServiceScopeFactory>(), downloader, new AudioNormalizer(), settings);
+        var scopes = provider.GetRequiredService<IServiceScopeFactory>();
+        var cache = new MediaCacheService(scopes, downloader, new AudioNormalizer(), settings,
+            new LocalTrackLibrary(scopes, Path.Combine(root, "local-tracks")));
         Check((await cache.InspectAsync()).InvalidFiles == 1, "Cache inspection detects a nonempty audio file FFmpeg cannot decode");
         var repaired = await cache.MaintainAsync(true, token);
         Check(repaired is { Repaired: 1, FailedRepairs: 0, InvalidFiles: 0 }, "Cache repair replaces a corrupt download");

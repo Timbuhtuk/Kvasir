@@ -46,6 +46,9 @@ public partial class Song : IEntity
     [Column("Link")]
     public string? Link { get; set; }
 
+    [MaxLength(64)]
+    public string? LocalSource { get; set; }
+
     /// <summary>
     /// File path on disk
     /// </summary>

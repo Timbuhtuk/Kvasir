@@ -7,6 +7,7 @@ using Application.Models;
 using Application.Services;
 using Connectors.Media;
 using Entities.Models;
+using Infrastructure;
 using Kvasir.Control;
 using Logging;
 using Microsoft.Extensions.Hosting;
@@ -18,7 +19,8 @@ namespace CS_Discord_Bot.DesktopControl;
 // The local Windows operator is a bot administrator. Discord callers still use Discord policies.
 public sealed class DesktopControlService(GatewayClient gateway, IBotConnector connector,
     GuildService guilds, IMusicLibrary library, PlaylistImportService imports, IMusicDiagnostics diagnostics, IMediaCache cache,
-    ISoundboardLibrary soundboard, IVideoFinderService finder, MediaActivity mediaActivity, TrackService tracks) : BackgroundService
+    ISoundboardLibrary soundboard, IVideoFinderService finder, MediaActivity mediaActivity, TrackService tracks,
+    LocalTrackLibrary localTracks) : BackgroundService
 {
     private const ulong LocalPlaylistImportScope = 0;
     private CheckItem[] _checks = [];
@@ -166,6 +168,9 @@ public sealed class DesktopControlService(GatewayClient gateway, IBotConnector c
             case "enqueue":
                 result = channel == null ? OperationResult.Fail("Выберите голосовой канал.") :
                     await music.EnqueueAsync(channel, actor, Required(request.Value)); break;
+            case "track-file-import":
+                result = await ImportTrackFileAsync(guild.Id, music, channel, actor, request, cancellationToken);
+                break;
             case "pause": result = await music.PauseAsync(actor, true); break;
             case "resume": result = await music.PauseAsync(actor, false); break;
             case "skip": result = await music.SkipAsync(actor, []); break;
@@ -283,6 +288,29 @@ public sealed class DesktopControlService(GatewayClient gateway, IBotConnector c
             MessageKey = result.MessageKey,
             MessageArguments = result.MessageArguments
         };
+    }
+
+    private async Task<OperationResult> ImportTrackFileAsync(ulong guildId, MusicClientService music, BotVoiceChannel? channel,
+        MusicActor actor, ControlRequest request, CancellationToken token)
+    {
+        if (request.DestinationPlaylistId is int playlistId)
+        {
+            if (await library.GetAsync(guildId, actor, playlistId) == null)
+                return OperationResult.Fail("Плейлист недоступен для изменения.") with { MessageKey = "PlaylistDropUnavailable" };
+        }
+        else
+        {
+            if (channel == null) return OperationResult.Fail("Выберите голосовой канал.");
+            var voice = music.CheckVoice(actor);
+            if (!voice.Success) return voice;
+        }
+
+        string path = Required(request.Value);
+        Song song = await mediaActivity.RunAsync(Path.GetFileName(path), MediaStage.Converting,
+            _ => localTracks.ImportAsync(path, token));
+        if (request.DestinationPlaylistId is int destination)
+            return await library.EditAsync(guildId, actor, destination, "add", songId: song.Id);
+        return await music.EnqueueAsync(channel!, actor, songs: [song]);
     }
 
     private async Task<ControlState> SnapshotAsync(BotGuild? guild, MusicClientService? music, ControlRequest request)

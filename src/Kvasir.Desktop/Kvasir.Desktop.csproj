@@ -24,7 +24,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Kvasir.Desktop.Tests" />
-    <PackageReference Include="Tessera.WpfStyles" Version="0.3.0" />
+    <PackageReference Include="Odradek.WpfStyles" Version="0.3.0" />
     <ProjectReference Include="..\Kvasir.Control\Kvasir.Control.csproj" />
     <ProjectReference Include="..\Kvasir.Configuration\Kvasir.Configuration.csproj" />
     <ProjectReference Include="..\Kvasir\Kvasir.csproj" ReferenceOutputAssembly="false" />

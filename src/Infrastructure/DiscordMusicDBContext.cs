@@ -30,6 +30,7 @@ public partial class DiscordMusicDBContext : DbContext
         modelBuilder.Entity<Song>(entity => {
             entity.Property(e => e.AuthorName)
                 .HasDefaultValue("NN");
+            entity.HasIndex(e => e.LocalSource).IsUnique();
         });
 
         OnModelCreatingPartial(modelBuilder);

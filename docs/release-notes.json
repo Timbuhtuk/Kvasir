@@ -1,6 +1,23 @@
 {
   "releases": [
     {
+      "version": "1.4.0",
+      "title": {
+        "ru": "Перетаскивание аудиофайлов",
+        "en": "Drag and drop audio files"
+      },
+      "notes": {
+        "ru": [
+          "Перетаскивайте один или несколько аудиофайлов из Проводника в очередь, на открытый плейлист или на нужный плейлист в библиотеке.",
+          "Kvasir сохраняет копии импортированных треков, чтобы они играли после перемещения оригиналов или очистки кэша."
+        ],
+        "en": [
+          "Drop one or more audio files from File Explorer into the queue, onto the open playlist, or onto a playlist in the library.",
+          "Imported tracks keep playing if you move the original files or clear the cache."
+        ]
+      }
+    },
+    {
       "version": "1.3.0",
       "title": {
         "ru": "Локальные плейлисты, обновления и настройки",

@@ -108,6 +108,10 @@ namespace Infrastructure.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("Link");
 
+                    b.Property<string>("LocalSource")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(128)
@@ -119,6 +123,9 @@ namespace Infrastructure.Migrations
                         .HasColumnName("Views");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("LocalSource")
+                        .IsUnique();
 
                     b.ToTable("Song");
                 });

@@ -16,6 +16,13 @@
     <Window.Resources>
         <icons:DurationConverter x:Key="Duration" />
         <BooleanToVisibilityConverter x:Key="Visible" />
+        <DataTemplate x:Key="TrackFileImportProgress">
+            <StackPanel>
+                <TextBlock Text="{Binding FileImportProgressText}" Foreground="{DynamicResource Ts.TextSecondary}" Margin="0,0,0,5" />
+                <ProgressBar Maximum="{Binding FileImportTotal}" Value="{Binding FilesProcessed, Mode=OneWay}" Height="5"
+                             AutomationProperties.Name="{loc:Translate ImportingTrackFiles}" />
+            </StackPanel>
+        </DataTemplate>
         <SolidColorBrush x:Key="BotDisconnectedBrush" Color="#E34F56" />
         <SolidColorBrush x:Key="BotConnectingBrush" Color="#DE861D" />
         <SolidColorBrush x:Key="BotConnectedBrush" Color="#339E68" />
@@ -529,7 +536,8 @@
                                 <ListBox Grid.Row="1" ItemsSource="{Binding FilteredPlaylists}" SelectedItem="{Binding SelectedPlaylist}"
                                          AllowDrop="True" PreviewDragEnter="PlaylistDrag_Over" PreviewDragOver="PlaylistDrag_Over"
                                          PreviewDragLeave="PlaylistDrag_Leave" PreviewDrop="PlaylistDrag_Drop"
-                                         ItemContainerStyle="{StaticResource PlaylistItem}" AutomationProperties.Name="{loc:Translate Playlists}">
+                                         ItemContainerStyle="{StaticResource PlaylistItem}" AutomationProperties.Name="{loc:Translate Playlists}"
+                                         AutomationProperties.HelpText="{loc:Translate PlaylistFileDropHint}">
                                     <ListBox.ItemTemplate>
                                         <DataTemplate>
                                             <Grid>
@@ -550,7 +558,7 @@
                                 </ListBox>
                             </Grid>
                             <Grid Grid.Column="2">
-                                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                                 <DockPanel Margin="0,0,0,12">
                                     <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" VerticalAlignment="Center"
                                             Command="{Binding ActionCommand}" CommandParameter="playlist-add-current"
@@ -607,6 +615,8 @@
                                              MinHeight="0" MaxHeight="80" Background="Transparent" Padding="0" BorderThickness="0" VerticalScrollBarVisibility="Auto"
                                              AutomationProperties.Name="{loc:Translate PlaylistImportReport}" AutomationProperties.LiveSetting="Polite" />
                                 </StackPanel>
+                                <ContentControl Grid.Row="3" Margin="0,8,0,0" Content="{Binding}" ContentTemplate="{StaticResource TrackFileImportProgress}"
+                                                Visibility="{Binding IsImportingPlaylistFiles, Converter={StaticResource Visible}}" />
                             </Grid>
                         </Grid>
                     </TabItem>
@@ -707,8 +717,8 @@
                                     </TextBlock.Style>
                                 </TextBlock>
                                 <StackPanel Visibility="{Binding IsImportingEffects, Converter={StaticResource Visible}}">
-                                    <TextBlock Text="{Binding EffectImportProgressText}" Foreground="{DynamicResource Ts.TextSecondary}" Margin="0,0,0,5" />
-                                    <ProgressBar Minimum="0" Maximum="{Binding EffectImportTotal}" Value="{Binding EffectsProcessed, Mode=OneWay}"
+                                    <TextBlock Text="{Binding FileImportProgressText}" Foreground="{DynamicResource Ts.TextSecondary}" Margin="0,0,0,5" />
+                                    <ProgressBar Minimum="0" Maximum="{Binding FileImportTotal}" Value="{Binding FilesProcessed, Mode=OneWay}"
                                                  Height="5" AutomationProperties.Name="{loc:Translate PreparingEffect}" />
                                 </StackPanel>
                             </Grid>
@@ -738,8 +748,9 @@
                                 </ControlTemplate>
                             </TabControl.Template>
                             <TabItem Header="{loc:Translate Queue}">
-                                <Grid>
-                                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                                <Grid Background="Transparent" AllowDrop="True" PreviewDragEnter="QueueFiles_DragOver"
+                                      PreviewDragOver="QueueFiles_DragOver" PreviewDragLeave="QueueFiles_DragLeave" PreviewDrop="QueueFiles_Drop">
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                                     <DockPanel Margin="0,0,0,10" IsEnabled="{Binding GuildEnabled}">
                                         <Button DockPanel.Dock="Right" Width="36" Padding="6" Margin="6,0,0,0" Style="{StaticResource Ts.PrimaryButton}"
                                                 HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
@@ -766,7 +777,8 @@
                                         </Grid>
                                     </DockPanel>
                                     <ListBox Grid.Row="1" ItemsSource="{Binding Queue}" SelectedItem="{Binding SelectedEntry}"
-                                             Style="{StaticResource PlaybackPanelList}" AutomationProperties.Name="{loc:Translate ServerQueue}">
+                                             Style="{StaticResource PlaybackPanelList}" AutomationProperties.Name="{loc:Translate ServerQueue}"
+                                             AutomationProperties.HelpText="{loc:Translate EmptyQueueHint}">
                                         <ListBox.ItemContainerStyle>
                                             <Style TargetType="ListBoxItem" BasedOn="{StaticResource PlaybackPanelTrackItem}">
                                                 <EventSetter Event="ContextMenuOpening" Handler="QueueMenu_Opening" />
@@ -794,6 +806,10 @@
                                         <TextBlock Text="{loc:Translate EmptyQueueHint}" Foreground="{DynamicResource Ts.TextSecondary}"
                                                    TextAlignment="Center" TextWrapping="Wrap" Margin="0,6,0,0" />
                                     </StackPanel>
+                                    <ContentControl Grid.Row="2" Margin="0,8,0,0" Content="{Binding}" ContentTemplate="{StaticResource TrackFileImportProgress}"
+                                                    Visibility="{Binding IsImportingQueueFiles, Converter={StaticResource Visible}}" />
+                                    <Border x:Name="QueueFileDropHighlight" Grid.RowSpan="3" BorderBrush="{DynamicResource Ts.Accent}" BorderThickness="2"
+                                            CornerRadius="6" Visibility="Collapsed" IsHitTestVisible="False" />
                                 </Grid>
                             </TabItem>
                             <TabItem Header="{loc:Translate RecentlyPlayed}">

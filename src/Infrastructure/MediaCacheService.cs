@@ -14,6 +14,7 @@ public sealed class MediaCacheService : IMediaCache
     private readonly IServiceScopeFactory _scopes;
     private readonly IAudioDownloaderService _downloader;
     private readonly IAudioNormalizer _normalizer;
+    private readonly LocalTrackLibrary _localTracks;
     private readonly IConfiguration _config;
     private readonly string _root;
     private readonly long _limit;
@@ -23,9 +24,11 @@ public sealed class MediaCacheService : IMediaCache
     private readonly SemaphoreSlim _prepare = new(1, 1);
     private int _preparingSongId;
     public int? PreparingSongId => Volatile.Read(ref _preparingSongId) is int id and > 0 ? id : null;
-    public MediaCacheService(IServiceScopeFactory scopes, IAudioDownloaderService downloader, IAudioNormalizer normalizer, IConfiguration config)
+    public MediaCacheService(IServiceScopeFactory scopes, IAudioDownloaderService downloader, IAudioNormalizer normalizer,
+        IConfiguration config, LocalTrackLibrary localTracks)
     {
         _scopes = scopes; _downloader = downloader; _normalizer = normalizer;
+        _localTracks = localTracks;
         _config = config;
         _root = Path.GetFullPath(config["music_client:music_folder"] ?? "music");
         _limit = long.TryParse(config["music_client:cache_limit_mb"], out long mb) ? Math.Clamp(mb, 64, 1048576) * 1024 * 1024 : 2L * 1024 * 1024 * 1024;
@@ -67,6 +70,8 @@ public sealed class MediaCacheService : IMediaCache
             using var scope = _scopes.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<DiscordMusicDBContext>();
             Song entity = await db.Songs.FirstAsync(s => s.Id == song.Id, cancellationToken);
+            if (decodeOnPlayback && entity.LocalSource is { } source && _localTracks.GetPath(source) is { } localPath)
+                return Lease(localPath);
             string destination = Destination(entity.Id, decodeOnPlayback);
             if (!ValidCachedFile(destination, entity.Duration))
             {
@@ -156,6 +161,14 @@ public sealed class MediaCacheService : IMediaCache
     }
     private async Task PrepareFileAsync(Song song, string temporary, bool decodeOnPlayback, CancellationToken token)
     {
+        if (song.LocalSource is { } source)
+        {
+            string path = _localTracks.GetPath(source) ?? throw new IOException("Сохранённый аудиофайл недоступен. Добавьте исходный файл заново.");
+            if (decodeOnPlayback) File.Copy(path, temporary);
+            else await _normalizer.NormalizeCompressedAsync(path, temporary, token);
+            return;
+        }
+
         FileStream? original = null;
         if (!decodeOnPlayback)
         {
@@ -211,7 +224,7 @@ public sealed class MediaCacheService : IMediaCache
         {
             files = Files();
             using var scope = _scopes.CreateScope(); var db = scope.ServiceProvider.GetRequiredService<DiscordMusicDBContext>();
-            songs = await db.Songs.AsNoTracking().Where(s => s.IsDownloaded).ToListAsync(cancellationToken);
+            songs = await db.Songs.AsNoTracking().Where(s => s.IsDownloaded && s.LocalSource == null).ToListAsync(cancellationToken);
         }
         finally { _gate.Release(); }
 
@@ -238,7 +251,11 @@ public sealed class MediaCacheService : IMediaCache
                 long length = file.Length;
                 try { file.Delete(); } catch (IOException) { continue; }
                 bytes -= length;
-                foreach (Song song in songs.Where(s => s.FilePath != null && string.Equals(Path.GetFullPath(s.FilePath), file.FullName, StringComparison.OrdinalIgnoreCase))) song.IsDownloaded = false;
+                foreach (Song song in songs.Where(s => s.FilePath != null && string.Equals(Path.GetFullPath(s.FilePath), file.FullName, StringComparison.OrdinalIgnoreCase)))
+                {
+                    if (song.LocalSource != null) song.FilePath = null;
+                    song.IsDownloaded = song.LocalSource is { } source && _localTracks.GetPath(source) != null;
+                }
             }
             await db.SaveChangesAsync(cancellationToken);
         }
@@ -250,7 +267,8 @@ public sealed class MediaCacheService : IMediaCache
         if (repair)
         {
             using var scope = _scopes.CreateScope(); var db = scope.ServiceProvider.GetRequiredService<DiscordMusicDBContext>();
-            List<Song> songs = await db.Songs.AsNoTracking().Where(s => s.IsDownloaded).ToListAsync(cancellationToken);
+            List<Song> songs = await db.Songs.AsNoTracking().Where(s => s.IsDownloaded && (s.LocalSource == null || s.FilePath != null))
+                .ToListAsync(cancellationToken);
             foreach (Song song in songs)
             {
                 cancellationToken.ThrowIfCancellationRequested();

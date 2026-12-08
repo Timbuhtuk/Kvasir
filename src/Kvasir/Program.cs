@@ -226,6 +226,7 @@ public class Program
 
         services.AddSingleton<GuildService>();
         services.AddSingleton<IMusicPreferences, MusicPreferences>();
+        services.AddSingleton<LocalTrackLibrary>();
         services.AddSingleton<IMediaCache, MediaCacheService>();
         services.AddSingleton<TrackService>();
         services.AddSingleton<PlaylistImportService>();

@@ -181,25 +181,35 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
     public double EffectsVolume { get => _effectsVolume; set => Set(ref _effectsVolume, value); }
     public bool DuckMusic { get => _duckMusic; set => Set(ref _duckMusic, value); }
     public string SoundboardStatus { get; private set; } = "";
-    public int EffectImportTotal { get; private set; }
-    public int EffectsProcessed { get; private set; }
-    public bool IsImportingEffects => EffectImportTotal > 0;
-    public string EffectImportProgressText => UiText.Format("EffectImportProgress", EffectsProcessed, EffectImportTotal);
+    private FileImport? _fileImport;
+    public int FileImportTotal => _fileImport?.Files.Count ?? 0;
+    public int FilesProcessed { get; private set; }
+    public bool IsImportingEffects => _fileImport is { Effects: true };
+    public bool IsImportingPlaylistFiles => _fileImport is { Effects: false, PlaylistId: not null };
+    public bool IsImportingQueueFiles => _fileImport is { Effects: false, PlaylistId: null };
+    public string FileImportProgressText => UiText.Format(IsImportingEffects ? "EffectImportProgress" : "TrackFileImportProgress",
+        FilesProcessed, FileImportTotal);
     public AsyncCommand SoundboardCommand { get; }
-    private sealed record ImportEffects(IReadOnlyList<string> Files);
+    private sealed record FileImport(IReadOnlyList<string> Files, bool Effects = false, int? PlaylistId = null);
     private sealed record RemoveEffect(Guid Id);
     public Task ImportEffectsAsync(IReadOnlyList<string> files) =>
-        GuildEnabled && files.Count > 0 ? ExecuteAsync(new ImportEffects(files)) : Task.CompletedTask;
+        GuildEnabled && files.Count > 0 ? ExecuteAsync(new FileImport(files, Effects: true)) : Task.CompletedTask;
+    public Task ImportTrackFilesAsync(IReadOnlyList<string> files, int? playlistId = null) =>
+        GuildEnabled && files.Count > 0
+            ? ExecuteAsync(new FileImport(files.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(), PlaylistId: playlistId))
+            : Task.CompletedTask;
     public Task RemoveEffectAsync(Guid id) => ExecuteAsync(new RemoveEffect(id));
 
-    private void SetEffectImportProgress(int total, int processed)
+    private void SetFileImportProgress(FileImport? import, int processed)
     {
-        EffectImportTotal = total;
-        EffectsProcessed = processed;
-        Raise(nameof(EffectImportTotal));
-        Raise(nameof(EffectsProcessed));
+        _fileImport = import;
+        FilesProcessed = processed;
+        Raise(nameof(FileImportTotal));
+        Raise(nameof(FilesProcessed));
         Raise(nameof(IsImportingEffects));
-        Raise(nameof(EffectImportProgressText));
+        Raise(nameof(IsImportingPlaylistFiles));
+        Raise(nameof(IsImportingQueueFiles));
+        Raise(nameof(FileImportProgressText));
     }
 
     private void SetSoundboardStatus(string message)
@@ -460,7 +470,7 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
         {
             PlaylistEdit playlist => playlist.Action,
             PlaylistTrackEdit track => track.Action,
-            ImportEffects => "sound-import",
+            FileImport files => files.Effects ? "sound-import" : "track-file-import",
             RemoveEffect => "sound-remove",
             string text => text,
             _ => null,
@@ -520,22 +530,28 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
         int? seekTrack = _seekPending ? _currentTrackId : null;
         _busy = true; RefreshCommands();
         var sessionToken = _session.Token;
-        var import = parameter as ImportEffects;
+        var import = parameter as FileImport;
         int imported = 0;
         bool batch = import?.Files.Count > 1;
         DesktopProblem? importProblem = null;
-        if (import != null) SetEffectImportProgress(import.Files.Count, 0);
+        if (import != null) SetFileImportProgress(import, 0);
         bool entered = false;
         try
         {
             await _requestGate.WaitAsync(sessionToken);
             entered = true;
-            IEnumerable<ControlRequest> requests = import == null ? [request] : import.Files.Select(file => request with { Value = file });
+            IEnumerable<ControlRequest> requests = import == null ? [request] :
+                import.Files.Select(file => request with { Value = file, DestinationPlaylistId = import.PlaylistId });
             foreach (var current in requests)
             {
                 sessionToken.ThrowIfCancellationRequested();
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(sessionToken);
-                timeout.CancelAfter(action is "cache-clean" or "cache-repair" ? TimeSpan.FromMinutes(4) : TimeSpan.FromMinutes(2));
+                timeout.CancelAfter(action switch
+                {
+                    "cache-clean" or "cache-repair" => TimeSpan.FromMinutes(4),
+                    "track-file-import" => TimeSpan.FromMinutes(6),
+                    _ => TimeSpan.FromMinutes(2)
+                });
                 ControlResponse response = await _client.SendAsync(_process.PipeName, current, timeout.Token);
                 int? playlistId = current.PlaylistId;
                 if (response.Success && action == "settings" && tab != null)
@@ -586,15 +602,20 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
                     action is "enqueue" or "history-play" or "playlist-play" or "playlist-song-play" or
                         "playlist-create" or "playlist-rename" or "playlist-share" or "playlist-delete" or
                         "playlist-add-current" or "playlist-remove" or "playlist-import" or "playlist-move-track" or "playlist-copy-track" or "playlist-retry-track" or
-                        "queue-undo" or "settings" or "sound-import" or "sound-remove")
+                        "queue-undo" or "settings" or "sound-import" or "sound-remove" or "track-file-import")
                     CommandSucceeded?.Invoke(responseMessage, tab?.Name);
                 if (import != null)
                 {
                     if (response.Success) imported++;
-                    SetEffectImportProgress(import.Files.Count, EffectsProcessed + 1);
+                    SetFileImportProgress(import, FilesProcessed + 1);
                 }
             }
-            if (importProblem != null) NotifyProblem(importProblem);
+            if (importProblem != null)
+            {
+                if (import is { Effects: false })
+                    importProblem = importProblem with { Cause = UiText.Format("TrackFileImportResult", imported, import.Files.Count) + Environment.NewLine + importProblem.Cause };
+                NotifyProblem(importProblem);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -616,11 +637,12 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
             {
                 if (batch && !sessionToken.IsCancellationRequested)
                 {
-                    string summary = UiText.Format("EffectImportResult", imported, import.Files.Count);
-                    SetSoundboardStatus(summary);
+                    string summary = UiText.Format(import.Effects ? "EffectImportResult" : "TrackFileImportResult", imported, import.Files.Count);
+                    if (import.Effects) SetSoundboardStatus(summary);
+                    else AppendLog(summary);
                     if (imported == import.Files.Count) CommandSucceeded?.Invoke(summary, tab?.Name);
                 }
-                SetEffectImportProgress(0, 0);
+                SetFileImportProgress(null, 0);
             }
             _seekPending = false; _busy = false; RefreshCommands();
             if (_loadingSelection) _ = RefreshAsync();
