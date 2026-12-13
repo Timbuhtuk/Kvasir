@@ -1,6 +1,23 @@
 {
   "releases": [
     {
+      "version": "1.4.1",
+      "title": {
+        "ru": "Обновление Quassir.exe на месте",
+        "en": "In-place updates for Quassir.exe"
+      },
+      "notes": {
+        "ru": [
+          "Автономная сборка теперь называется Quassir.exe. Следующие обновления заменяют этот файл на месте.",
+          "При переходе с 1.4.0 или более ранней версии скачайте Quassir.exe один раз. Настройки и библиотека подхватятся из текущей папки данных."
+        ],
+        "en": [
+          "The standalone build is now named Quassir.exe. Future updates replace this file in place.",
+          "When upgrading from 1.4.0 or earlier, download Quassir.exe once. Your settings and library carry over from the current data folder."
+        ]
+      }
+    },
+    {
       "version": "1.4.0",
       "title": {
         "ru": "Перетаскивание аудиофайлов",

@@ -3,6 +3,9 @@ name: Release
 permissions:
   contents: write
 
+env:
+  KVASIR_STANDALONE_ASSET: Quassir.exe
+
 on:
   push:
     tags:
@@ -115,10 +118,10 @@ jobs:
         if (([version] $files[0].VersionInfo.FileVersion).ToString(3) -ne $env:KVASIR_RELEASE_VERSION) {
           throw 'The standalone EXE version must match the release tag.'
         }
-        Move-Item -LiteralPath $files[0].FullName -Destination "./artifacts/Kvasir-$env:KVASIR_RELEASE_TAG-win-x64.exe"
+        Move-Item -LiteralPath $files[0].FullName -Destination "./artifacts/$env:KVASIR_STANDALONE_ASSET"
 
     - name: Check standalone EXE from an empty directory
-      run: ./scripts/check-standalone.ps1 -Executable "./artifacts/Kvasir-$env:KVASIR_RELEASE_TAG-win-x64.exe"
+      run: ./scripts/check-standalone.ps1 -Executable "./artifacts/$env:KVASIR_STANDALONE_ASSET"
 
     - name: Create release archive
       run: Compress-Archive -Path ./artifacts/publish/win-x64/* -DestinationPath "./artifacts/Kvasir-$env:KVASIR_RELEASE_TAG-win-x64.zip" -Force
@@ -128,7 +131,7 @@ jobs:
       with:
         name: Kvasir-release
         path: |
-          ./artifacts/Kvasir-*.exe
+          ./artifacts/${{ env.KVASIR_STANDALONE_ASSET }}
           ./artifacts/Kvasir-*.zip
         compression-level: 0
         if-no-files-found: error
@@ -148,4 +151,4 @@ jobs:
         $body += ''
         $body += (Get-Content -LiteralPath docs/RELEASE_NOTES.md -Raw).Replace('{version}', $version)
         $body | Set-Content -LiteralPath artifacts/github-release-notes.md -Encoding utf8
-        gh release create $version "./artifacts/Kvasir-$version-win-x64.exe" "./artifacts/Kvasir-$version-win-x64.zip" --target $env:GITHUB_SHA --title "Kvasir $version" --notes-file artifacts/github-release-notes.md
+        gh release create $version "./artifacts/$env:KVASIR_STANDALONE_ASSET" "./artifacts/Kvasir-$version-win-x64.zip" --target $env:GITHUB_SHA --title "Kvasir $version" --notes-file artifacts/github-release-notes.md

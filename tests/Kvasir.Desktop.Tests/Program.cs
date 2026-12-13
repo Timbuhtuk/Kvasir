@@ -41,6 +41,7 @@ internal static class Program
             ConfigurationChecks(root);
             DataMigrationChecks(root);
             ProblemChecks();
+            UpdatePackageChecks();
             PipeChecksAsync().GetAwaiter().GetResult();
             var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown }; app.InitializeComponent();
             ThemeChecks();
@@ -59,6 +60,39 @@ internal static class Program
             if (Path.GetDirectoryName(full) == Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar) && Path.GetFileName(full).StartsWith("kvasir-desktop-tests-", StringComparison.Ordinal))
                 Directory.Delete(full, true);
         }
+    }
+
+    private static void UpdatePackageChecks()
+    {
+        const string download = "https://github.com/Timbuhtuk/Kvasir/releases/download/v1.4.2/";
+        string checksum = new('a', 64);
+        var installed = new Version(1, 4, 1);
+
+        JsonElement ReleaseWithAsset(string name, string url, string digest) => JsonSerializer.SerializeToElement(new
+        {
+            tag_name = "v1.4.2",
+            draft = false,
+            prerelease = false,
+            assets = new[] { new { name, browser_download_url = url, digest, size = 320_000_000 } }
+        });
+
+        var stable = ReleaseWithAsset("Quassir.exe", download + "Quassir.exe", $"sha256:{checksum}");
+        var package = GitHubUpdater.ReadRelease(stable, installed)?.Installer;
+        Check(package is { Size: 320_000_000 } && package.Version == new Version(1, 4, 2) &&
+            package.Url.AbsoluteUri == download + "Quassir.exe" && package.Sha256 == checksum,
+            "The updater selects Quassir.exe and reads the version from the release tag");
+        Check(GitHubUpdater.ReadRelease(stable, new Version(1, 4, 2)) is null,
+            "A release with the installed version is not an update");
+
+        var legacy = ReleaseWithAsset("Kvasir-v1.4.2-win-x64.exe", download + "Kvasir-v1.4.2-win-x64.exe", $"sha256:{checksum}");
+        Check(GitHubUpdater.ReadRelease(legacy, installed) is { Installer: null },
+            "A versioned asset does not qualify as the standalone update package");
+        var wrongUrl = ReleaseWithAsset("Quassir.exe", download.Replace("v1.4.2", "v1.4.1") + "Quassir.exe", $"sha256:{checksum}");
+        Check(GitHubUpdater.ReadRelease(wrongUrl, installed) is { Installer: null },
+            "The standalone update URL must point to the matching release tag");
+        var wrongDigest = ReleaseWithAsset("Quassir.exe", download + "Quassir.exe", checksum);
+        Check(GitHubUpdater.ReadRelease(wrongDigest, installed) is { Installer: null },
+            "The standalone update still requires a GitHub SHA-256 digest");
     }
 
     private static void ReleaseNotesChecks(string root)

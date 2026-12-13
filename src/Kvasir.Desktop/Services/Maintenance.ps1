@@ -23,7 +23,7 @@ function Get-KvasirBundleDirectories {
         Assert-PlainPath $base
         foreach ($family in [IO.Directory]::EnumerateDirectories($base)) {
             $name = [IO.Path]::GetFileName($family)
-            if ($name -ne $currentName -and $name -ne 'Kvasir.Desktop' -and
+            if ($name -ne $currentName -and $name -ne 'Kvasir.Desktop' -and $name -ne 'Quassir' -and
                 $name -notmatch '^Kvasir-v[0-9]+\.[0-9]+\.[0-9]+-win-x64(?: \([0-9]+\))?$') { continue }
             Assert-PlainPath $family
             foreach ($directory in [IO.Directory]::EnumerateDirectories($family)) {

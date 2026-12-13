@@ -11,6 +11,7 @@ internal static class GitHubUpdater
 {
     private const string Releases = "https://github.com/Timbuhtuk/Kvasir/releases/";
     private const string LatestReleaseApi = "https://api.github.com/repos/Timbuhtuk/Kvasir/releases/latest";
+    private const string StandaloneAssetName = "Quassir.exe";
     private const long MaximumBytes = 1024L * 1024 * 1024;
     private static readonly HttpClient Client = CreateClient();
 
@@ -42,12 +43,11 @@ internal static class GitHubUpdater
             version.Build < 0 || version.Revision >= 0 || tag != $"v{version}" || version <= installed)
             return null;
 
-        string assetName = $"Kvasir-{tag}-win-x64.exe";
         var page = new Uri(Releases + "tag/" + tag);
-        var assetUrl = new Uri(Releases + "download/" + tag + "/" + assetName);
+        var assetUrl = new Uri(Releases + "download/" + tag + "/" + StandaloneAssetName);
         foreach (var asset in release.GetProperty("assets").EnumerateArray())
         {
-            if (asset.GetProperty("name").GetString() != assetName ||
+            if (asset.GetProperty("name").GetString() != StandaloneAssetName ||
                 asset.GetProperty("browser_download_url").GetString() != assetUrl.AbsoluteUri ||
                 !asset.TryGetProperty("digest", out var digest) || digest.GetString() is not { } sha256 ||
                 !sha256.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ||
