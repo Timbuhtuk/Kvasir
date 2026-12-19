@@ -242,6 +242,8 @@ internal static class Program
         using var client = new BotControlClient();
         await using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1,
             PipeTransmissionMode.Byte, PipeOptions.CurrentUserOnly | PipeOptions.Asynchronous);
+        var move = new ControlRequest("test-session", "queue-move", 42, EntryId: Guid.NewGuid())
+            { AnchorEntryId = Guid.NewGuid(), InsertAfter = true };
         Task handling = Task.Run(async () =>
         {
             await server.WaitForConnectionAsync(timeout.Token);
@@ -256,6 +258,9 @@ internal static class Program
             Check(create is { Action: "playlist-create", PlaylistId: null, Value: "https://open.spotify.com/album/fixture", Number: 1, ImportQuery: null },
                 "The playlist request carries the single input and visibility");
             await ControlProtocol.WriteAsync(server, new ControlResponse(true, ""), timeout.Token);
+            Check(await ControlProtocol.ReadAsync<ControlRequest>(server, timeout.Token) == move,
+                "The pipe preserves the dragged entry, anchor and insertion side");
+            await ControlProtocol.WriteAsync(server, new ControlResponse(true, ""), timeout.Token);
         });
         try
         {
@@ -264,6 +269,7 @@ internal static class Program
             ControlResponse stop = await client.SendAsync(name, new("test-session", "sound-stop", 42), timeout.Token);
             Check(stop is { Success: false, ErrorCode: "voice-channel" }, "Desktop reads structured errors through the pipe");
             await client.SendAsync(name, new("test-session", "playlist-create", 42, Value: "https://open.spotify.com/album/fixture", Number: 1), timeout.Token);
+            await client.SendAsync(name, move, timeout.Token);
             await handling;
         }
         finally
@@ -551,7 +557,8 @@ internal static class Program
                 var snapshot = new ControlState
                 {
                     GuildId = 1,
-                    Playlists = [new(1, "Playlist", 1, false, tracks.Length)]
+                    Playlists = [new(1, "Playlist", 1, false, tracks.Length)],
+                    Queue = [new(Guid.NewGuid(), tracks[0], 1), new(Guid.NewGuid(), tracks[0], 2)]
                 };
                 accept.Invoke(vm, [snapshot, vm.SelectedTab, null]);
                 vm.SelectedPlaylist = vm.Playlists[0];
@@ -592,6 +599,47 @@ internal static class Program
                     Check(Math.Abs(headerX - artist.TranslatePoint(new Point(), grid).X) <= 1,
                         $"Playlist artist text must line up with its column header ({language}, {track.DownloadState})");
                 }
+
+                Check(vm.PlaylistSummary.EndsWith("24:49:12") && vm.QueueSummary.EndsWith("2:04:06"),
+                    "Total duration includes duplicate requests and hours beyond one day");
+                var input = (TextBox)window.FindName("TrackSearchBox");
+                grid.SelectedItem = tracks[0];
+                input.Text = " ARTIST   24 ";
+                content.UpdateLayout();
+                Check(grid.Items.Count == 1 && Equals(grid.Items[0], tracks[23]) && vm.SelectedSong == null &&
+                    vm.PlaylistSummary.Contains("1 / 24") && vm.PlaylistSummary.EndsWith("1:02:03"),
+                    "Search matches terms across columns, clears hidden selection and totals the visible rows");
+                input.Text = "нет совпадений";
+                Check(vm.NoMatches && grid.Items.Count == 0 && vm.Songs.Count == 24, "No results preserve the original playlist");
+                var added = tracks[0] with { Id = 25, Name = "Нет совпадений" };
+                accept.Invoke(vm, [snapshot with { PlaylistId = 1, Songs = tracks.Append(added).ToArray(),
+                    Playlists = [snapshot.Playlists[0] with { Count = 25 }] }, vm.SelectedTab, 1]);
+                Check(!vm.NoMatches && grid.Items.Count == 1 && Equals(grid.Items[0], added), "New snapshot entries respect the active filter");
+                var tab = vm.SelectedTab!;
+                vm.OpenServer(new(2, "Second"));
+                Check(vm.TrackSearch == "" && vm.QueueSummary == "", "Search and queue totals are scoped to a server");
+                vm.SelectedTab = tab;
+                Check(vm.TrackSearch == "нет совпадений" && grid.Items.Count == 1, "Returning restores the previous search");
+                var clear = FindVisual<Button>(content, button => button.Tag == input)!;
+                clear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(vm.TrackSearch == "" && grid.Items.Count == 25, "Clear search returns to the complete list");
+                content.UpdateLayout();
+
+                var queue = (ListBox)window.FindName("QueueList");
+                var row = (ListBoxItem)queue.ItemContainerGenerator.ContainerFromIndex(1);
+                var drag = new MainWindow.PlaylistTrackDrag(tab, null, tracks[0].Id, new Point(), false, snapshot.Queue[0].Id);
+                var before = window.FindPlaylistDrop(queue, drag, row.TranslatePoint(new Point(20, 6), queue));
+                var after = window.FindPlaylistDrop(queue, drag, row.TranslatePoint(new Point(20, row.ActualHeight - 6), queue));
+                Check(before is { After: false } && after is { After: true } && before.AnchorEntryId == snapshot.Queue[1].Id &&
+                    after.AnchorEntryId == before.AnchorEntryId, "Queue drop uses the correct half of a duplicate track's row");
+                Check(window.FindPlaylistDrop(grid, drag, new Point(30, 50)) is { Id: 1, Effect: DragDropEffects.Copy },
+                    "A queue request dropped onto the playlist grid is copied");
+                Check(window.FindPlaylistDrop(grid, drag with { EntryId = null }, new Point(30, 50)) is { Id: 1, Effect: DragDropEffects.Copy },
+                    "A history item dropped onto the playlist grid is copied");
+                var playlists = (ListBox)window.FindName("PlaylistList");
+                var destination = (ListBoxItem)playlists.ItemContainerGenerator.ContainerFromIndex(0);
+                Check(window.FindPlaylistDrop(playlists, drag, destination.TranslatePoint(new Point(10, 10), playlists))
+                    is { Id: 1, Effect: DragDropEffects.Copy }, "Drop onto a playlist in the sidebar uses that playlist's ID");
             }
         }
         finally { UiText.SelectLanguage(previousLanguage); }

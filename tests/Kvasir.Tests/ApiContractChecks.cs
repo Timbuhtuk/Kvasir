@@ -153,6 +153,20 @@ internal static partial class Program
                 "Renaming from another server updates the original local playlist");
             var copyFromLocal = await Send(copy with { PlaylistId = localId, SongId = order[2] });
             Check(copyFromLocal is { Success: true, MessageKey: "PlaylistTrackCopied" }, "Local tracks can be copied into a server playlist");
+            var music = guilds.GetMusicClient(1)!;
+            BotVoiceChannel voice = new(10, 1, "voice");
+            MusicActor manager = new(connector.CurrentUserId, voice.Id, IsManager: true);
+            music.Queue.Add(voice, [new Song { Id = 26, Name = "Song 26" }], manager, music.Settings);
+            var save = request with { Action = "playlist-add-queue", EntryId = music.Queue.Snapshot().Single().Id,
+                SongId = 25, DestinationPlaylistId = localId };
+            Check((await Send(save)) is { Success: true, State.Queue.Length: 1 } &&
+                (await Send(otherRequest)).State!.Songs.Last().Id == 26, "Queue copy uses the entry ID and updates the local playlist across servers");
+            Check((await Send(save)).MessageKey == "PlaylistTrackAlreadyPresent" &&
+                (await Send(otherRequest)).State!.Songs.Length == 4, "A second drop does not duplicate a playlist track");
+            Check(!(await Send(save with { GuildId = 2 })).Success, "Another server cannot resolve this queue entry");
+            music.Queue.Clear();
+            Check((await Send(save)) is { Success: false, ErrorCode: "input", MessageKey: "TrackUnavailable" },
+                "A consumed request cannot save an unrelated song");
             var removed = await Send(otherRequest with { Action = "playlist-delete" });
             Check(removed.Success && (await Send(request)).State?.Playlists.All(p => p.Id != localId) == true,
                 "Deleting from another server removes the local playlist everywhere");
@@ -189,6 +203,13 @@ internal static partial class Program
             Check(ready.MessageKey == "TrackAlreadyDownloaded" && downloads == 1 &&
                   ready.State!.Songs.Single(song => song.Id == 27).DownloadState == TrackDownloadState.Downloaded,
                 "A repeated retry deduplicates downloads and leaves the downloaded track ready");
+            var played = retryDb.Songs.Single(s => s.Id == 27);
+            await music.EnqueueAsync(voice, manager, songs: [played]);
+            await Until(() => music.History.Any(s => s.Id == played.Id));
+            var fromHistory = request with { Action = "playlist-add-history", SongId = played.Id, DestinationPlaylistId = id };
+            Check((await Send(fromHistory)).State!.Songs.Last().Id == played.Id &&
+                music.History.Any(s => s.Id == played.Id), "Saving from history keeps the original playback record");
+            Check(!(await Send(fromHistory with { SongId = 26 })).Success, "History copy rejects a song that was not played");
         }
         finally
         {

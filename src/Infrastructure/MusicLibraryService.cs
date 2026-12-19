@@ -70,7 +70,9 @@ public sealed class MusicLibraryService(IServiceScopeFactory scopes, IMusicPrefe
                 case "add":
                     Song? song = await db.Songs.FindAsync(songId);
                     if (song == null) return OperationResult.Fail("Трек не найден.");
-                    if (p.Songs.All(s => s.Id != song.Id)) { p.Songs.Add(song); order.Add(song.Id); }
+                    if (p.Songs.Any(s => s.Id == song.Id))
+                        return OperationResult.Ok("Трек уже есть в плейлисте.", "PlaylistTrackAlreadyPresent", p.Name);
+                    p.Songs.Add(song); order.Add(song.Id);
                     break;
                 case "remove":
                     Song? removed = p.Songs.FirstOrDefault(s => s.Id == songId);
@@ -83,6 +85,7 @@ public sealed class MusicLibraryService(IServiceScopeFactory scopes, IMusicPrefe
                 default: return OperationResult.Fail("Неизвестное действие.");
             }
             await db.SaveChangesAsync(); await preferences.SaveOrderAsync(p.Id, order);
+            if (action == "add") return OperationResult.Ok("Трек добавлен в плейлист.", "PlaylistTrackCopied", p.Name);
             return OperationResult.Ok("Плейлист обновлён.", "PlaylistUpdated");
         }
         finally { _edit.Release(); }

@@ -1,6 +1,25 @@
 {
   "releases": [
     {
+      "version": "1.5.0",
+      "title": {
+        "ru": "Поиск по трекам и перетаскивание в очереди",
+        "en": "Track search and queue drag and drop"
+      },
+      "notes": {
+        "ru": [
+          "Нажмите Ctrl+F в плейлисте и введите слова из названия или имени исполнителя. Esc очищает поиск. Каждая вкладка сервера запоминает свой запрос.",
+          "Перетащите трек из плейлиста в очередь. Чтобы изменить порядок, перетащите заказ выше или ниже.",
+          "Сохраняйте треки из очереди и истории, перетаскивая их на плейлист. В очереди и плейлисте теперь видны число треков и общая длительность."
+        ],
+        "en": [
+          "Press Ctrl+F in a playlist and type words from the title or artist. Esc clears the search. Each server tab remembers its own query.",
+          "Drag a playlist track into the queue. Drag requests up or down to reorder them.",
+          "Drop tracks from the queue or history onto a playlist to save them. The queue and playlist now show track counts and total duration."
+        ]
+      }
+    },
+    {
       "version": "1.4.1",
       "title": {
         "ru": "Обновление Quassir.exe на месте",

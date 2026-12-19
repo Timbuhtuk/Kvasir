@@ -16,6 +16,7 @@ public sealed class ServerWorkspace(GuildItem guild)
     public int? HistoryId { get; set; }
     public string Query { get; set; } = "";
     public string Search { get; set; } = "";
+    public string TrackSearch { get; set; } = "";
     public string SeekText { get; set; } = "0:00";
     public int ViewIndex { get; set; }
     public bool SettingsDirty { get; set; }

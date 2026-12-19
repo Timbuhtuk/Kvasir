@@ -181,8 +181,8 @@ public sealed class DesktopControlService(GatewayClient gateway, IBotConnector c
             case "volume":
                 if (!double.IsFinite(request.Number) || request.Number is < 0 or > 100) throw new ArgumentException("Громкость: 0–100.");
                 result = await music.ConfigureAsync(actor, s => s.Volume = (int)request.Number); break;
-            case "queue-remove": case "queue-up": case "queue-down": case "queue-next": case "queue-shuffle": case "queue-undo":
-                result = await music.QueueActionAsync(actor, request.Action[6..], request.EntryId); break;
+            case "queue-move": case "queue-remove": case "queue-up": case "queue-down": case "queue-next": case "queue-shuffle": case "queue-undo":
+                result = await music.QueueActionAsync(actor, request.Action[6..], request.EntryId, request.AnchorEntryId, request.InsertAfter); break;
             case "settings":
                 CompanySettings settings = request.Settings ?? throw new ArgumentException("Настройки отсутствуют.");
                 if (settings.PerUserLimit is < 1 or > 1000 || settings.Volume is < 0 or > 100) throw new ArgumentException("Лимит: 1–1000; громкость: 0–100.");
@@ -261,6 +261,14 @@ public sealed class DesktopControlService(GatewayClient gateway, IBotConnector c
                     result = OperationResult.Ok("Трек поставлен на загрузку.", "TrackDownloadQueued", retrySong.Name);
                 }
                 break;
+            case "playlist-add-queue": case "playlist-add-history":
+                Song? sourceSong = request.Action == "playlist-add-queue"
+                    ? music.Queue.Snapshot().FirstOrDefault(entry => entry.Id == request.EntryId)?.Song
+                    : music.History.FirstOrDefault(song => song.Id == request.SongId);
+                result = sourceSong != null && request.DestinationPlaylistId is int targetId
+                    ? await library.EditAsync(guild.Id, actor, targetId, "add", songId: sourceSong.Id)
+                    : OperationResult.Fail("Трек больше недоступен.") with { MessageKey = "TrackUnavailable" };
+                break;
             case "playlist-add-current":
                 QueueEntry? current = music.Current;
                 result = current == null ? OperationResult.Fail("Сейчас ничего не играет.") :
@@ -282,7 +290,8 @@ public sealed class DesktopControlService(GatewayClient gateway, IBotConnector c
                     await music.EnqueueAsync(channel, actor, songs: new[] { history }); break;
             default: result = OperationResult.Fail("Неизвестная команда пульта."); break;
         }
-        string? errorCode = !result.Success && request.Action is "playlist-move-track" or "playlist-copy-track" or "playlist-retry-track" ? "input" : null;
+        string? errorCode = !result.Success && request.Action is "playlist-move-track" or "playlist-copy-track" or "playlist-retry-track"
+            or "queue-move" or "playlist-add-queue" or "playlist-add-history" ? "input" : null;
         return new(result.Success, result.Message, await SnapshotAsync(guild, music, request), ErrorCode: errorCode)
         {
             MessageKey = result.MessageKey,

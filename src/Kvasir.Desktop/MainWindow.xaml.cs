@@ -230,6 +230,31 @@ public partial class MainWindow : Window
         return TesseraDialog.Show(this, message, title, MessageBoxButton.YesNo, MessageBoxImage.Question,
             labels, confirmByDefault: false) == MessageBoxResult.Yes;
     }
+    private void Library_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (_viewModel.ViewIndex != 0 || !_viewModel.GuildEnabled) return;
+        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            var input = _viewModel.SelectedPlaylist == null ? PlaylistSearchBox : TrackSearchBox;
+            input.Focus();
+            input.SelectAll();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && (PlaylistSearchBox.IsKeyboardFocusWithin || TrackSearchBox.IsKeyboardFocusWithin))
+        {
+            var input = PlaylistSearchBox.IsKeyboardFocusWithin ? PlaylistSearchBox : TrackSearchBox;
+            input.Clear();
+            e.Handled = true;
+        }
+    }
+
+    private void ClearSearch_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: TextBox input }) return;
+        input.Clear();
+        input.Focus();
+    }
+
     private void Query_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter) { _viewModel.ActionCommand.Execute("enqueue"); e.Handled = true; }

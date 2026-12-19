@@ -12,6 +12,7 @@ public sealed record ControlRequest(string Session, string Action = "snapshot", 
     public string? ImportQuery { get; init; }
     public bool CreateLocalPlaylist { get; init; }
     public int? AnchorSongId { get; init; }
+    public Guid? AnchorEntryId { get; init; }
     public bool InsertAfter { get; init; }
     public int? DestinationPlaylistId { get; init; }
 }

@@ -11,7 +11,7 @@
         xmlns:motion="clr-namespace:Tessera.WpfStyles.Motion;assembly=Tessera.WpfStyles"
         Title="Kvasir" Width="1220" Height="820" MinWidth="980" MinHeight="680"
         Icon="ds_bot_logo.ico" WindowStartupLocation="CenterScreen"
-        Closing="Window_Closing" UseLayoutRounding="True" Style="{StaticResource {x:Type Window}}" WindowStyle="None"
+        Closing="Window_Closing" PreviewKeyDown="Library_KeyDown" UseLayoutRounding="True" Style="{StaticResource {x:Type Window}}" WindowStyle="None"
         shell:WindowChrome.WindowChrome="{StaticResource KvasirWindowChrome}">
     <Window.Resources>
         <icons:DurationConverter x:Key="Duration" />
@@ -91,6 +91,25 @@
             <Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" />
             <Setter Property="ToolTipService.InitialShowDelay" Value="250" />
             <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="LibrarySearch" TargetType="TextBox" BasedOn="{StaticResource Ts.TextInput}">
+            <Setter Property="Height" Value="30" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Padding" Value="28,2,28,2" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="SearchClear" TargetType="Button" BasedOn="{StaticResource IconButton}">
+            <Setter Property="Width" Value="26" /><Setter Property="Height" Value="26" />
+            <Setter Property="Margin" Value="0,0,2,0" />
+            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="AutomationProperties.Name" Value="{loc:Translate ClearSearch}" />
+            <Setter Property="ToolTip" Value="{loc:Translate ClearSearch}" />
+            <EventSetter Event="Click" Handler="ClearSearch_Click" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Tag.Text, RelativeSource={RelativeSource Self}}" Value="">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
         <Style x:Key="HeaderIconButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
             <Setter Property="VerticalAlignment" Value="Center" />
@@ -188,15 +207,25 @@
                         <icons:SvgIcon Kind="Music" Width="18" Height="18" Foreground="{DynamicResource Ts.TextMuted}" />
                         <controls:TrackCover Link="{Binding Link}" Stretch="UniformToFill"
                                              HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                        <Border x:Name="DragGrip" Visibility="Collapsed" Background="{DynamicResource Ts.Raised}" Cursor="SizeAll">
+                            <Path HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="{DynamicResource Ts.TextSecondary}"
+                                  StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  Data="M2,2 h0.1 M7,2 h0.1 M2,7 h0.1 M7,7 h0.1 M2,12 h0.1 M7,12 h0.1" />
+                        </Border>
                     </Grid>
                 </Border>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
-                    <TextBlock Text="{Binding Author}" Foreground="{DynamicResource Ts.TextSecondary}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" ToolTip="{Binding Author}" />
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
+                    <TextBlock Text="{Binding Author}" Foreground="{DynamicResource Ts.TextSecondary}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" ToolTip="{Binding Author}" />
                 </StackPanel>
                 <TextBlock Grid.Column="2" Text="{Binding Duration, Converter={StaticResource Duration}}" FontSize="12"
                            Foreground="{DynamicResource Ts.TextSecondary}" VerticalAlignment="Center" Margin="8,0,4,0" />
             </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                    <Setter TargetName="DragGrip" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
         </DataTemplate>
         <Style x:Key="NavItem" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
             <Setter Property="Padding" Value="7,12" /><Setter Property="Margin" Value="0,0,0,4" />
@@ -525,15 +554,18 @@
                                 <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                                 <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                    <TextBox Height="28" MinHeight="0" Padding="8,3" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}"
+                                    <TextBox x:Name="PlaylistSearchBox" Style="{StaticResource LibrarySearch}" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}"
                                              ToolTip="{loc:Translate SearchPlaylists}" AutomationProperties.Name="{loc:Translate SearchPlaylists}" />
-                                    <Button Grid.Column="1" Width="28" Height="28" MinHeight="0" Padding="0" Margin="6,0,0,0"
+                                    <icons:SvgIcon Kind="Search" Width="16" Height="16" HorizontalAlignment="Left" Margin="7,0" Foreground="{DynamicResource Ts.TextMuted}" />
+                                    <Button Style="{StaticResource SearchClear}" Tag="{Binding ElementName=PlaylistSearchBox}"><icons:SvgIcon Kind="Close" Width="14" Height="14" /></Button>
+                                    <Button Grid.Column="1" Width="30" Height="30" MinHeight="0" Padding="0" Margin="6,0,0,0"
                                             Style="{StaticResource Ts.PrimaryButton}" HorizontalContentAlignment="Center" Click="CreatePlaylist_Click"
                                             ToolTip="{loc:Translate NewPlaylist}" AutomationProperties.Name="{loc:Translate NewPlaylist}">
                                         <icons:SvgIcon Kind="Plus" Width="16" Height="16" />
                                     </Button>
                                 </Grid>
-                                <ListBox Grid.Row="1" ItemsSource="{Binding FilteredPlaylists}" SelectedItem="{Binding SelectedPlaylist}"
+                                <ListBox x:Name="PlaylistList" Grid.Row="1" ItemsSource="{Binding FilteredPlaylists}" SelectedItem="{Binding SelectedPlaylist}"
+                                         BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                          AllowDrop="True" PreviewDragEnter="PlaylistDrag_Over" PreviewDragOver="PlaylistDrag_Over"
                                          PreviewDragLeave="PlaylistDrag_Leave" PreviewDrop="PlaylistDrag_Drop"
                                          ItemContainerStyle="{StaticResource PlaylistItem}" AutomationProperties.Name="{loc:Translate Playlists}"
@@ -559,16 +591,45 @@
                             </Grid>
                             <Grid Grid.Column="2">
                                 <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                                <DockPanel Margin="0,0,0,12">
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" VerticalAlignment="Center"
-                                            Command="{Binding ActionCommand}" CommandParameter="playlist-add-current"
-                                            ToolTip="{loc:Translate SaveCurrentTrack}" AutomationProperties.Name="{loc:Translate SaveCurrentTrack}"><icons:SvgIcon Kind="Save" /></Button>
-                                    <Button DockPanel.Dock="Left" Style="{StaticResource PlaylistPlayButton}" Margin="0,0,12,0"
-                                            Command="{Binding ActionCommand}" CommandParameter="playlist-play"
-                                            ToolTip="{loc:Translate QueueWholePlaylist}" AutomationProperties.Name="{loc:Translate QueueWholePlaylist}"><icons:SvgIcon Kind="Play" Width="23" Height="23" /></Button>
-                                    <TextBlock Text="{Binding SelectedPlaylist.Name, TargetNullValue={loc:Translate ChoosePlaylist}}" FontSize="20" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                </DockPanel>
-                                <DataGrid x:Name="PlaylistTrackGrid" Grid.Row="1" ItemsSource="{Binding Songs}" SelectedItem="{Binding SelectedSong}"
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" VerticalAlignment="Center"
+                                                Command="{Binding ActionCommand}" CommandParameter="playlist-add-current"
+                                                ToolTip="{loc:Translate SaveCurrentTrack}" AutomationProperties.Name="{loc:Translate SaveCurrentTrack}"><icons:SvgIcon Kind="Save" /></Button>
+                                        <Button DockPanel.Dock="Left" Style="{StaticResource PlaylistPlayButton}" Margin="0,0,12,0"
+                                                Command="{Binding ActionCommand}" CommandParameter="playlist-play"
+                                                ToolTip="{loc:Translate QueueWholePlaylist}" AutomationProperties.Name="{loc:Translate QueueWholePlaylist}"><icons:SvgIcon Kind="Play" Width="23" Height="23" /></Button>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding SelectedPlaylist.Name, TargetNullValue={loc:Translate ChoosePlaylist}}" FontSize="20" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding SelectedPlaylist.Name}" />
+                                            <TextBlock Text="{Binding PlaylistSummary}" FontSize="12" Foreground="{DynamicResource Ts.TextSecondary}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.Style>
+                                            <Style TargetType="Grid">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding SelectedPlaylist}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Grid.Style>
+                                        <TextBox x:Name="TrackSearchBox" Style="{StaticResource LibrarySearch}" Text="{Binding TrackSearch, UpdateSourceTrigger=PropertyChanged}"
+                                                 ToolTip="{loc:Translate TrackSearchHint}" AutomationProperties.Name="{loc:Translate TrackSearchHint}" />
+                                        <icons:SvgIcon Kind="Search" Width="16" Height="16" HorizontalAlignment="Left" Margin="7,0" Foreground="{DynamicResource Ts.TextMuted}" />
+                                        <TextBlock Text="{loc:Translate TrackSearchHint}" Margin="28,0,8,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Ts.TextMuted}">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding TrackSearch}" Value=""><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <Button Style="{StaticResource SearchClear}" Tag="{Binding ElementName=TrackSearchBox}"><icons:SvgIcon Kind="Close" Width="14" Height="14" /></Button>
+                                    </Grid>
+                                </StackPanel>
+                                <DataGrid x:Name="PlaylistTrackGrid" Grid.Row="1" ItemsSource="{Binding VisibleSongs}" SelectedItem="{Binding SelectedSong}"
                                           Style="{StaticResource TrackGrid}"
                                           PreviewMouseDown="PlaylistDrag_Start" PreviewMouseMove="PlaylistDrag_Move"
                                           PreviewMouseUp="PlaylistDrag_Release" AllowDrop="True"
@@ -600,6 +661,9 @@
                                                             HeaderStyle="{StaticResource DurationHeader}" ElementStyle="{StaticResource TableDuration}" />
                                     </DataGrid.Columns>
                                 </DataGrid>
+                                <TextBlock Grid.Row="1" Text="{loc:Translate NoTrackMatches}" Foreground="{DynamicResource Ts.TextSecondary}" TextWrapping="Wrap"
+                                           Visibility="{Binding NoMatches, Converter={StaticResource Visible}}" VerticalAlignment="Center"
+                                           Margin="12,32,12,0" TextAlignment="Center" IsHitTestVisible="False" AutomationProperties.LiveSetting="Polite" />
                                 <StackPanel Grid.Row="2" Margin="0,12,0,0">
                                     <StackPanel.Style>
                                         <Style TargetType="StackPanel">
@@ -750,7 +814,7 @@
                             <TabItem Header="{loc:Translate Queue}">
                                 <Grid Background="Transparent" AllowDrop="True" PreviewDragEnter="QueueFiles_DragOver"
                                       PreviewDragOver="QueueFiles_DragOver" PreviewDragLeave="QueueFiles_DragLeave" PreviewDrop="QueueFiles_Drop">
-                                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                                     <DockPanel Margin="0,0,0,10" IsEnabled="{Binding GuildEnabled}">
                                         <Button DockPanel.Dock="Right" Width="36" Padding="6" Margin="6,0,0,0" Style="{StaticResource Ts.PrimaryButton}"
                                                 HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
@@ -776,9 +840,12 @@
                                             </TextBlock>
                                         </Grid>
                                     </DockPanel>
-                                    <ListBox Grid.Row="1" ItemsSource="{Binding Queue}" SelectedItem="{Binding SelectedEntry}"
+                                    <ListBox x:Name="QueueList" Grid.Row="1" ItemsSource="{Binding Queue}" SelectedItem="{Binding SelectedEntry}"
+                                             PreviewMouseDown="PlaylistDrag_Start" PreviewMouseMove="PlaylistDrag_Move" PreviewMouseUp="PlaylistDrag_Release"
+                                             AllowDrop="True" PreviewDragEnter="PlaylistDrag_Over" PreviewDragOver="PlaylistDrag_Over"
+                                             PreviewDragLeave="PlaylistDrag_Leave" PreviewDrop="PlaylistDrag_Drop"
                                              Style="{StaticResource PlaybackPanelList}" AutomationProperties.Name="{loc:Translate ServerQueue}"
-                                             AutomationProperties.HelpText="{loc:Translate EmptyQueueHint}">
+                                             AutomationProperties.HelpText="{loc:Translate QueueDragHint}">
                                         <ListBox.ItemContainerStyle>
                                             <Style TargetType="ListBoxItem" BasedOn="{StaticResource PlaybackPanelTrackItem}">
                                                 <EventSetter Event="ContextMenuOpening" Handler="QueueMenu_Opening" />
@@ -808,13 +875,17 @@
                                     </StackPanel>
                                     <ContentControl Grid.Row="2" Margin="0,8,0,0" Content="{Binding}" ContentTemplate="{StaticResource TrackFileImportProgress}"
                                                     Visibility="{Binding IsImportingQueueFiles, Converter={StaticResource Visible}}" />
-                                    <Border x:Name="QueueFileDropHighlight" Grid.RowSpan="3" BorderBrush="{DynamicResource Ts.Accent}" BorderThickness="2"
+                                    <TextBlock Grid.Row="3" Text="{Binding QueueSummary}" FontSize="12" Foreground="{DynamicResource Ts.TextSecondary}"
+                                               Margin="6,6,6,0" ToolTip="{loc:Translate QueueDragHint}" />
+                                    <Border x:Name="QueueFileDropHighlight" Grid.RowSpan="4" BorderBrush="{DynamicResource Ts.Accent}" BorderThickness="2"
                                             CornerRadius="6" Visibility="Collapsed" IsHitTestVisible="False" />
                                 </Grid>
                             </TabItem>
                             <TabItem Header="{loc:Translate RecentlyPlayed}">
                                 <Grid>
                                     <ListBox ItemsSource="{Binding History}" SelectedItem="{Binding SelectedHistory}"
+                                             PreviewMouseDown="PlaylistDrag_Start" PreviewMouseMove="PlaylistDrag_Move" PreviewMouseUp="PlaylistDrag_Release"
+                                             AutomationProperties.HelpText="{loc:Translate HistoryDragHint}"
                                              Style="{StaticResource PlaybackPanelList}" ItemTemplate="{StaticResource PlaybackPanelTrack}"
                                              MouseDoubleClick="History_DoubleClick" AutomationProperties.Name="{loc:Translate ServerHistory}" />
                                     <TextBlock Text="{loc:Translate EmptyHistoryHint}" Foreground="{DynamicResource Ts.TextSecondary}"

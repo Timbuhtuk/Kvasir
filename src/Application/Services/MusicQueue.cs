@@ -40,7 +40,7 @@ public sealed class MusicQueue
         }
     }
 
-    public OperationResult Edit(Guid id, string action, MusicActor actor, bool isDj)
+    public OperationResult Edit(Guid id, string action, MusicActor actor, bool isDj, Guid? anchorId = null, bool after = false)
     {
         lock (_sync)
         {
@@ -52,6 +52,14 @@ public sealed class MusicQueue
             {
                 if (!isDj) return OperationResult.Fail("Менять общий порядок может DJ.");
                 int target = action switch { "next" => 0, "up" => Math.Max(0, q - 1), "down" => Math.Min(_entries.Count - 1, q + 1), _ => q };
+                if (action == "move")
+                {
+                    int anchor = _entries.FindIndex(e => e.Id == anchorId);
+                    if (anchor < 0 || anchor == q)
+                        return OperationResult.Fail("Позиция в очереди больше недоступна.") with { MessageKey = "QueuePositionUnavailable" };
+                    target = anchor + (after ? 1 : 0) - (q < anchor ? 1 : 0);
+                    if (target != q && (id == _nextOverride || target == 0)) _nextOverride = null;
+                }
                 QueueEntry entry = _entries[q]; _entries.RemoveAt(q); _entries.Insert(target, entry);
                 if (action == "next") _nextOverride = entry.Id;
             }

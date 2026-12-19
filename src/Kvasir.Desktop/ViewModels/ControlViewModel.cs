@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Windows.Data;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Kvasir.Control;
@@ -87,6 +88,49 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
     public TrackItem[] History { get; private set; } = [];
     public PlaylistItem[] Playlists { get; private set; } = [];
     public ObservableCollection<TrackItem> Songs { get; } = [];
+    public ListCollectionView VisibleSongs { get; }
+    private string _trackSearch = "";
+    private string[] _terms = [];
+    public string TrackSearch
+    {
+        get => _trackSearch;
+        set
+        {
+            if (_trackSearch == value) return;
+            Set(ref _trackSearch, value);
+            _terms = value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            var selected = SelectedSong;
+            VisibleSongs.Refresh();
+            SelectedSong = selected != null && Matches(selected) ? selected : null;
+            RaiseTrackSummary();
+        }
+    }
+    private bool Matches(TrackItem song) => _terms.All(term =>
+        song.Name.Contains(term, StringComparison.OrdinalIgnoreCase) || song.Author.Contains(term, StringComparison.OrdinalIgnoreCase));
+    public bool NoMatches => _terms.Length > 0 && VisibleSongs.IsEmpty;
+    public string PlaylistSummary => SelectedPlaylist == null ? "" : Summary(VisibleSongs.Cast<TrackItem>(), VisibleSongs.Count, Songs.Count);
+    public string QueueSummary => Queue.Length == 0 ? "" : Summary(Queue.Select(e => e.Track), Queue.Length, Queue.Length);
+
+    private static string Summary(IEnumerable<TrackItem> tracks, int count, int total)
+    {
+        string text = UiText.Format("PlaylistTrackCountFormat", count == total ? count.ToString() : $"{count} / {total}");
+        double duration = 0;
+        bool incomplete = false;
+        foreach (var track in tracks)
+        {
+            if (track.Duration > 0 && double.IsFinite(track.Duration)) duration += track.Duration;
+            else incomplete = true;
+        }
+        if (duration < 1 || duration >= TimeSpan.MaxValue.TotalSeconds) return text;
+        var time = TimeSpan.FromSeconds(duration);
+        string length = time.TotalHours >= 1 ? $"{(long)time.TotalHours}:{time.Minutes:00}:{time.Seconds:00}" : time.ToString(@"m\:ss");
+        return $"{text} · {length}" + (incomplete ? "+" : "");
+    }
+
+    private void RaiseTrackSummary()
+    {
+        Raise(nameof(PlaylistSummary)); Raise(nameof(NoMatches));
+    }
     public CheckItem[] Checks { get; private set; } = [];
     public string CurrentTitle { get; private set; } = UiText.Get("NothingPlaying");
     public string CurrentDetail { get; private set; } = UiText.Get("AddTrackToQueueHint");
@@ -157,7 +201,8 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
             Set(ref _selectedPlaylist, value);
             if (!_applying && previous != value?.Id)
             {
-                Songs.Clear(); SelectedSong = null; SetImport(null); RefreshSelection();
+                TrackSearch = "";
+                Songs.Clear(); SelectedSong = null; RaiseTrackSummary(); SetImport(null); RefreshSelection();
             }
         }
     }
@@ -256,6 +301,7 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
     public ControlViewModel(Dispatcher dispatcher)
     {
         _dispatcher = dispatcher;
+        VisibleSongs = new(Songs) { Filter = item => Matches((TrackItem)item) };
         ActionCommand = new(ExecuteAsync, () => CanSelect);
         SoundboardCommand = new(ExecuteSoundboardAsync, () => SoundboardEnabled);
         _errorTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(450), DispatcherPriority.Background, async (_, _) =>
@@ -336,7 +382,7 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
         if (SelectedTab is not { } tab) return;
         tab.ChannelId = SelectedChannel?.Id; tab.PlaylistId = SelectedPlaylist?.Id;
         tab.EntryId = SelectedEntry?.Id; tab.SongId = SelectedSong?.Id; tab.HistoryId = SelectedHistory?.Id;
-        tab.Query = Query; tab.Search = Search; tab.SeekText = SeekText; tab.ViewIndex = ViewIndex;
+        tab.Query = Query; tab.Search = Search; tab.TrackSearch = TrackSearch; tab.SeekText = SeekText; tab.ViewIndex = ViewIndex;
         tab.SettingsDirty = _settingsDirty; tab.DjRole = DjRole; tab.Limit = Limit;
         tab.Draft = new(null, VoteSkip, FairQueue, 10, (int)Math.Round(Volume));
     }
@@ -351,6 +397,7 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
         VoteSkip = tab?.Draft.VoteSkip ?? true; FairQueue = tab?.Draft.FairQueue ?? false;
         Volume = tab?.Draft.Volume ?? 75; DjRole = tab?.DjRole ?? ""; Limit = tab?.Limit ?? "10";
         if (tab?.Snapshot is { } snapshot) Apply(snapshot, tab.ChannelId, tab.PlaylistId, tab.EntryId, tab.SongId, tab.HistoryId, isLive: false);
+        if (SelectedPlaylist != null) TrackSearch = tab?.TrackSearch ?? "";
         _applying = false;
         Raise(nameof(SeekText));
     }
@@ -457,6 +504,18 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
     public Task CopyPlaylistTrackAsync(int songId, int destinationPlaylistId) =>
         GuildEnabled && SelectedPlaylist != null ? ExecuteAsync(new PlaylistTrackEdit(songId, DestinationPlaylistId: destinationPlaylistId)) : Task.CompletedTask;
 
+    public Task MoveQueueEntryAsync(Guid entryId, Guid anchorId, bool after) =>
+        GuildEnabled ? ExecuteAsync(Request("queue-move") with { EntryId = entryId, AnchorEntryId = anchorId, InsertAfter = after }) : Task.CompletedTask;
+
+    public Task SavePanelTrackAsync(Guid? entryId, int songId, int playlistId) =>
+        GuildEnabled ? ExecuteAsync(Request(entryId.HasValue ? "playlist-add-queue" : "playlist-add-history") with
+        {
+            EntryId = entryId, SongId = songId, DestinationPlaylistId = playlistId
+        }) : Task.CompletedTask;
+
+    public Task QueuePlaylistTrackAsync(int songId) =>
+        GuildEnabled && SelectedPlaylist != null ? ExecuteAsync(Request("playlist-song-play") with { SongId = songId }) : Task.CompletedTask;
+
     public Task EditPlaylistAsync(PlaylistItem? playlist, string input, bool shared, bool local = false)
     {
         if (!GuildEnabled) return Task.CompletedTask;
@@ -468,6 +527,7 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
     {
         string? action = parameter switch
         {
+            ControlRequest drop => drop.Action,
             PlaylistEdit playlist => playlist.Action,
             PlaylistTrackEdit track => track.Action,
             FileImport files => files.Effects ? "sound-import" : "track-file-import",
@@ -477,7 +537,7 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
         };
         if (action == null || !CanSelect) return;
         var tab = SelectedTab;
-        ControlRequest request = Request(action);
+        ControlRequest request = parameter as ControlRequest ?? Request(action);
         // Capture the target and all inputs before awaiting: switching tabs never retargets a command.
         try
         {
@@ -567,6 +627,7 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
                         _applying = true;
                         var playlist = response.State.Playlists.FirstOrDefault(p => p.Id == created);
                         if (playlist != null && !playlist.Name.Contains(Search, StringComparison.OrdinalIgnoreCase)) Search = "";
+                        TrackSearch = "";
                         SelectedPlaylist = playlist;
                         _applying = false;
                     }
@@ -602,7 +663,7 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
                     action is "enqueue" or "history-play" or "playlist-play" or "playlist-song-play" or
                         "playlist-create" or "playlist-rename" or "playlist-share" or "playlist-delete" or
                         "playlist-add-current" or "playlist-remove" or "playlist-import" or "playlist-move-track" or "playlist-copy-track" or "playlist-retry-track" or
-                        "queue-undo" or "settings" or "sound-import" or "sound-remove" or "track-file-import")
+                        "playlist-add-queue" or "playlist-add-history" or "queue-undo" or "settings" or "sound-import" or "sound-remove" or "track-file-import")
                     CommandSucceeded?.Invoke(responseMessage, tab?.Name);
                 if (import != null)
                 {
@@ -711,7 +772,7 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
             _loadedGuild = state.GuildId;
             Channels = state.Channels; Raise(nameof(Channels));
             SelectedChannel = Channels.FirstOrDefault(c => c.Id == (state.VoiceChannelId ?? channel));
-            if (!Queue.SequenceEqual(state.Queue)) { Queue = state.Queue; Raise(nameof(Queue)); }
+            if (!Queue.SequenceEqual(state.Queue)) { Queue = state.Queue; Raise(nameof(Queue)); Raise(nameof(QueueSummary)); }
             SelectedEntry = Queue.FirstOrDefault(e => e.Id == entry);
             if (!History.SequenceEqual(state.History)) { History = state.History; Raise(nameof(History)); }
             SelectedHistory = History.FirstOrDefault(s => s.Id == history);
@@ -720,8 +781,9 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
                 Playlists = state.Playlists; Raise(nameof(Playlists)); Raise(nameof(FilteredPlaylists));
             }
             SelectedPlaylist = Playlists.FirstOrDefault(p => p.Id == playlist);
+            if (SelectedPlaylist == null) TrackSearch = "";
             ApplySongs(SelectedPlaylist?.Id == state.PlaylistId ? state.Songs : []);
-            SelectedSong = Songs.FirstOrDefault(s => s.Id == song);
+            SelectedSong = Songs.FirstOrDefault(s => s.Id == song && Matches(s));
             CurrentTitle = state.Current?.Name ?? UiText.Get("NothingPlaying");
             CurrentDetail = state.Current == null ? UiText.Get("AddTrackByNameHint") :
                 state.Status == "None" ? UiText.Get("PreparingAudio") : state.Current.Author;
@@ -781,11 +843,17 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
 
     private void ApplySongs(TrackItem[] songs)
     {
+        bool changed = Songs.Count != songs.Length;
         int sharedCount = Math.Min(Songs.Count, songs.Length);
         for (int q = 0; q < sharedCount; q++)
-            if (Songs[q] != songs[q]) Songs[q] = songs[q];
+        {
+            if (Songs[q] == songs[q]) continue;
+            Songs[q] = songs[q];
+            changed = true;
+        }
         while (Songs.Count > songs.Length) Songs.RemoveAt(Songs.Count - 1);
         for (int q = sharedCount; q < songs.Length; q++) Songs.Add(songs[q]);
+        if (changed || songs.Length == 0) RaiseTrackSummary();
     }
 
     private void UpdatePlaybackPosition(ControlState state, bool sameTrack, bool isLive)
@@ -851,7 +919,7 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
         ApplySongs(Songs.Select(InterruptDownload).ToArray());
         SelectedSong = Songs.FirstOrDefault(song => song.Id == songId);
         SetSoundboardStatus(UiText.Get("BotStoppedNoEffects"));
-        Raise(nameof(Queue)); RaisePlayer();
+        Raise(nameof(Queue)); Raise(nameof(QueueSummary)); RaisePlayer();
     }
 
     private static TrackItem InterruptDownload(TrackItem song) => song.DownloadState == TrackDownloadState.Downloading
@@ -862,10 +930,12 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
         _applying = true; _loadedGuild = 0;
         EffectsVolume = 75; DuckMusic = false;
         Channels = []; Queue = []; History = []; Playlists = []; Songs.Clear();
+        TrackSearch = "";
         SelectedChannel = null; SelectedEntry = null; SelectedSong = null; SelectedHistory = null; SelectedPlaylist = null;
         CurrentTitle = UiText.Get("NothingPlaying"); CurrentDetail = UiText.Get("AddTrackByNameHint");
         ClearPlaybackPosition(); _repeat = "off"; _playback = "None"; SetImport(null);
         foreach (string name in new[] { nameof(Channels), nameof(Queue), nameof(History), nameof(Playlists), nameof(FilteredPlaylists) }) Raise(name);
+        Raise(nameof(QueueSummary)); RaiseTrackSummary();
         _applying = false; RaisePlayer();
     }
     private void RaisePlayer()

@@ -264,12 +264,12 @@ public sealed class MusicClientService : IAsyncDisposable
         }
         await music_view.UpdateMusicViewAsync(); return OperationResult.Ok("Позиция воспроизведения изменена.", "PlaybackPositionChanged");
     }
-    public async Task<OperationResult> QueueActionAsync(MusicActor actor, string action, Guid? id = null)
+    public async Task<OperationResult> QueueActionAsync(MusicActor actor, string action, Guid? id = null, Guid? anchorId = null, bool after = false)
     {
         var result = CheckVoice(actor); if (!result.Success) return result;
         if (action == "undo") result = Queue.Undo(actor.UserId);
         else if (action == "shuffle") { result = CheckDj(actor); if (result.Success) Queue.Shuffle(); }
-        else result = id.HasValue ? Queue.Edit(id.Value, action, actor, IsDj(actor)) : OperationResult.Fail("Сначала выберите трек.");
+        else result = id.HasValue ? Queue.Edit(id.Value, action, actor, IsDj(actor), anchorId, after) : OperationResult.Fail("Сначала выберите трек.");
         await music_view.UpdateMusicViewAsync(); return result.Success ? OperationResult.Ok("Очередь обновлена.", "QueueUpdated") : result;
     }
     public async Task<OperationResult> StopAsync(MusicActor actor, bool disconnect = false)

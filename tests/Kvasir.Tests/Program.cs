@@ -165,11 +165,28 @@ internal static partial class Program
         queue.Add(channel, new[] { song, song }, second, settings);
         var entries = queue.Snapshot(); Check(entries.Select(e => e.Id).Distinct().Count() == 5, "Duplicate songs have distinct queue IDs");
         Check(entries.Take(4).Select(e => e.RequestedBy).SequenceEqual(new ulong[] { 1, 2, 1, 2 }), "Fair ordering");
+        Check(!queue.Edit(entries[0].Id, "move", first, false, entries[3].Id, true).Success, "Moving even one's own order requires DJ access");
+        Check(!queue.Edit(entries[0].Id, "move", first, true, Guid.NewGuid()).Success &&
+            !queue.Edit(entries[0].Id, "move", first, true, entries[0].Id).Success &&
+            queue.Snapshot().SequenceEqual(entries), "Invalid queue anchors leave the entire batch intact");
+        Check(queue.Edit(entries[0].Id, "move", first, true, entries[3].Id, true).Success &&
+            queue.Snapshot().SequenceEqual(new[] { entries[1], entries[2], entries[3], entries[0], entries[4] }),
+            "Move a specific duplicate after a later request without changing its metadata");
+        Check(queue.Edit(entries[0].Id, "move", first, true, entries[1].Id).Success &&
+            queue.Snapshot().SequenceEqual(entries), "Move before an earlier request");
         Check(!queue.Edit(entries[0].Id, "remove", second, false).Success, "Cannot remove another user's order");
         Check(queue.Edit(entries[1].Id, "remove", second, false).Success, "Can remove own order");
         Check(queue.Take(true, 1)?.RequestedBy == 2, "Rotate away from previous requester");
         queue.Undo(1); Check(queue.Snapshot().All(e => e.RequestedBy != 1), "Undo whole last batch");
         Check(!queue.Edit(Guid.NewGuid(), "remove", first, true).Success, "Reject stale queue selection");
+        queue.Clear();
+        queue.Add(channel, [song, song, song], first, settings);
+        entries = queue.Snapshot();
+        queue.Edit(entries[2].Id, "next", first, true);
+        queue.Edit(entries[2].Id, "move", first, true, entries[1].Id, true);
+        Check(queue.Take(false)?.Id == entries[0].Id, "Dragging the pinned request back releases play-next priority");
+        Check(!queue.Edit(entries[2].Id, "move", first, true, entries[0].Id).Success &&
+            queue.Snapshot().SequenceEqual(entries.Skip(1)), "Playback consuming the anchor cannot redirect a pending drop");
         queue.Clear(); Parallel.For(0, 100, _ => queue.Add(channel, new[] { song }, first with { IsManager = true }, settings));
         Check(queue.Snapshot().Count == 100, "Concurrent additions are retained");
     }

@@ -12,8 +12,8 @@ namespace Kvasir.Desktop;
 public partial class MainWindow
 {
     private const string PlaylistTrackDragFormat = "Kvasir.PlaylistTrack";
-    private sealed record PlaylistTrackDrag(ServerWorkspace Server, int PlaylistId, int TrackId, Point Origin, bool PlayOnRelease);
-    private sealed record PlaylistDropSite(FrameworkElement Element, int Id, DragDropEffects Effect, bool After = false);
+    internal sealed record PlaylistTrackDrag(ServerWorkspace Server, int? PlaylistId, int TrackId, Point Origin, bool PlayOnRelease, Guid? EntryId = null);
+    internal sealed record PlaylistDropSite(FrameworkElement Element, int Id, DragDropEffects Effect, bool After = false, Guid? AnchorEntryId = null);
     private PlaylistTrackDrag? _pendingPlaylistDrag, _activePlaylistDrag;
     private PlaylistDropSite? _playlistDropSite;
     private PlaylistDropAdorner? _playlistDropAdorner;
@@ -29,10 +29,18 @@ public partial class MainWindow
         if (e.ChangedButton != MouseButton.Left) return;
         _pendingPlaylistDrag = null;
         if (!_viewModel.GuildEnabled || _viewModel.SelectedTab is not { } server ||
-            _viewModel.SelectedPlaylist is not { } playlist || FindRow(e.OriginalSource as DependencyObject)?.Item is not TrackItem track)
-            return;
+            e.OriginalSource is not DependencyObject source) return;
 
-        _pendingPlaylistDrag = new(server, playlist.Id, track.Id, e.GetPosition(PlaylistTrackGrid), e.ClickCount == 2);
+        Point origin = e.GetPosition(this);
+        var row = ItemsControl.ContainerFromElement((ItemsControl)sender, source);
+        _pendingPlaylistDrag = row switch
+        {
+            DataGridRow { Item: TrackItem song } when _viewModel.SelectedPlaylist is { } playlist =>
+                new(server, playlist.Id, song.Id, origin, e.ClickCount == 2),
+            ListBoxItem { Content: QueueItem entry } => new(server, null, entry.Track.Id, origin, false, entry.Id),
+            ListBoxItem { Content: TrackItem history } => new(server, null, history.Id, origin, false),
+            _ => null
+        };
     }
 
     private void PlaylistDrag_Move(object sender, MouseEventArgs e)
@@ -42,19 +50,21 @@ public partial class MainWindow
 
         // Keep DataGrid's drag-selection from taking over while the pointer crosses the drag threshold.
         e.Handled = true;
-        if (!HasPlaylistDragDistance(drag.Origin, e.GetPosition(PlaylistTrackGrid))) return;
+        if (!HasPlaylistDragDistance(drag.Origin, e.GetPosition(this))) return;
 
         _pendingPlaylistDrag = null;
         _activePlaylistDrag = drag;
         try
         {
-            if (PlaylistTrackGrid.IsMouseCaptured) PlaylistTrackGrid.ReleaseMouseCapture();
-            DragDrop.DoDragDrop(PlaylistTrackGrid, new DataObject(PlaylistTrackDragFormat, ""),
+            var source = (ItemsControl)sender;
+            if (source.IsMouseCaptured) source.ReleaseMouseCapture();
+            DragDrop.DoDragDrop(source, new DataObject(PlaylistTrackDragFormat, ""),
                 DragDropEffects.Move | DragDropEffects.Copy);
         }
         finally
         {
             _activePlaylistDrag = null;
+            QueueFileDropHighlight.Visibility = Visibility.Collapsed;
             ClearPlaylistDrop();
         }
     }
@@ -67,7 +77,7 @@ public partial class MainWindow
         if (drag is not { PlayOnRelease: true } || !IsCurrentPlaylistDrag(drag)) return;
 
         Point position = e.GetPosition(PlaylistTrackGrid);
-        if (!HasPlaylistDragDistance(drag.Origin, position) &&
+        if (!HasPlaylistDragDistance(drag.Origin, e.GetPosition(this)) &&
             FindRow(PlaylistTrackGrid.InputHitTest(position) as DependencyObject)?.Item is TrackItem track && track.Id == drag.TrackId &&
             _viewModel.SelectedSong?.Id == drag.TrackId)
             _viewModel.ActionCommand.Execute("playlist-song-play");
@@ -78,14 +88,30 @@ public partial class MainWindow
         Math.Abs(position.Y - origin.Y) >= SystemParameters.MinimumVerticalDragDistance;
 
     private bool IsCurrentPlaylistDrag(PlaylistTrackDrag drag) =>
-        _viewModel.GuildEnabled && ReferenceEquals(drag.Server, _viewModel.SelectedTab) && drag.PlaylistId == _viewModel.SelectedPlaylist?.Id;
+        _viewModel.GuildEnabled && ReferenceEquals(drag.Server, _viewModel.SelectedTab) &&
+        (drag.PlaylistId == null || drag.PlaylistId == _viewModel.SelectedPlaylist?.Id);
 
     private PlaylistTrackDrag? GetPlaylistDrag(DragEventArgs e) =>
         _activePlaylistDrag is { } drag && IsCurrentPlaylistDrag(drag) && e.Data.GetDataPresent(PlaylistTrackDragFormat, false) ? drag : null;
 
-    private static PlaylistDropSite? FindPlaylistDrop(ItemsControl target, PlaylistTrackDrag drag, Point point)
+    internal PlaylistDropSite? FindPlaylistDrop(ItemsControl target, PlaylistTrackDrag drag, Point point)
     {
-        if (target.InputHitTest(point) is not DependencyObject source) return null;
+        if (target == QueueList)
+        {
+            if (drag.EntryId == null || VisualTreeHelper.HitTest(target, point)?.VisualHit is not { } hit) return null;
+            var item = ItemsControl.ContainerFromElement(target, hit) as ListBoxItem;
+            if (item == null && target.Items.Count > 0 &&
+                target.ItemContainerGenerator.ContainerFromIndex(target.Items.Count - 1) is ListBoxItem lastItem)
+            {
+                Point relative = target.TranslatePoint(point, lastItem);
+                if (relative.Y >= lastItem.ActualHeight && relative.X >= 0 && relative.X < lastItem.ActualWidth) item = lastItem;
+            }
+            if (item?.Content is not QueueItem entry || entry.Id == drag.EntryId) return null;
+            bool after = target.TranslatePoint(point, item).Y >= item.ActualHeight / 2;
+            return new(item, entry.Track.Id, DragDropEffects.Move, after, entry.Id);
+        }
+        if (drag.PlaylistId == null) return FindPlaylistFileDrop(target, point);
+        if (VisualTreeHelper.HitTest(target, point)?.VisualHit is not { } source) return null;
         var container = ItemsControl.ContainerFromElement(target, source);
         if (target is ListBox)
             return container is ListBoxItem { Content: PlaylistItem playlist } item && playlist.Id != drag.PlaylistId
@@ -96,7 +122,7 @@ public partial class MainWindow
             bool after = target.TranslatePoint(point, row).Y >= row.ActualHeight / 2;
             return new(row, track.Id, DragDropEffects.Move, after);
         }
-        if (container == null && target.ItemContainerGenerator.ContainerFromIndex(target.Items.Count - 1)
+        if (container == null && target.Items.Count > 0 && target.ItemContainerGenerator.ContainerFromIndex(target.Items.Count - 1)
             is DataGridRow { Item: TrackItem last } lastRow && last.Id != drag.TrackId)
         {
             Point relative = target.TranslatePoint(point, lastRow);
@@ -154,7 +180,11 @@ public partial class MainWindow
         e.Handled = true;
         if (drag == null || site == null || e.Effects == DragDropEffects.None) return;
 
-        if (site.Effect == DragDropEffects.Copy)
+        if (site.AnchorEntryId is Guid anchor && drag.EntryId is Guid entry)
+            await _viewModel.MoveQueueEntryAsync(entry, anchor, site.After);
+        else if (drag.PlaylistId == null)
+            await _viewModel.SavePanelTrackAsync(drag.EntryId, drag.TrackId, site.Id);
+        else if (site.Effect == DragDropEffects.Copy)
             await _viewModel.CopyPlaylistTrackAsync(drag.TrackId, site.Id);
         else
         {
@@ -169,7 +199,7 @@ public partial class MainWindow
     {
         if (target is DataGrid)
             return _viewModel.SelectedPlaylist is { } selected ? new(target, selected.Id, DragDropEffects.Copy) : null;
-        if (target.InputHitTest(point) is DependencyObject source &&
+        if (VisualTreeHelper.HitTest(target, point)?.VisualHit is { } source &&
             ItemsControl.ContainerFromElement(target, source) is ListBoxItem { Content: PlaylistItem playlist } item)
             return new(item, playlist.Id, DragDropEffects.Copy);
         return null;
@@ -177,8 +207,9 @@ public partial class MainWindow
 
     private void QueueFiles_DragOver(object sender, DragEventArgs e)
     {
-        if (!e.Data.GetDataPresent(DataFormats.FileDrop, false)) return;
-        bool canDrop = GetFileDropPaths(e).Length > 0;
+        bool fromPlaylist = GetPlaylistDrag(e)?.PlaylistId != null;
+        if (!fromPlaylist && !e.Data.GetDataPresent(DataFormats.FileDrop, false)) return;
+        bool canDrop = (e.AllowedEffects & DragDropEffects.Copy) != 0 && (fromPlaylist || GetFileDropPaths(e).Length > 0);
         QueueFileDropHighlight.Visibility = canDrop ? Visibility.Visible : Visibility.Collapsed;
         e.Effects = canDrop ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
@@ -190,6 +221,13 @@ public partial class MainWindow
     private async void QueueFiles_Drop(object sender, DragEventArgs e)
     {
         QueueFileDropHighlight.Visibility = Visibility.Collapsed;
+        if (GetPlaylistDrag(e) is { PlaylistId: not null } drag)
+        {
+            e.Handled = true;
+            e.Effects = e.AllowedEffects & DragDropEffects.Copy;
+            if (e.Effects != DragDropEffects.None) await _viewModel.QueuePlaylistTrackAsync(drag.TrackId);
+            return;
+        }
         if (!e.Data.GetDataPresent(DataFormats.FileDrop, false)) return;
         string[] files = GetFileDropPaths(e);
         e.Effects = files.Length > 0 ? DragDropEffects.Copy : DragDropEffects.None;
