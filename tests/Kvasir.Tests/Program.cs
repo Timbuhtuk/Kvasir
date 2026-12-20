@@ -90,6 +90,7 @@ internal static partial class Program
             await TestAudioConversionModesAsync(provider, config, root);
             await TestPlaybackAndPanelsAsync(provider, root);
             await TestSoundboardAsync(provider, root);
+            await TestReleaseRegressionsAsync(provider, root);
             if (args.Length > 0)
             {
                 await TestFfmpegAsync(root);
@@ -105,6 +106,78 @@ internal static partial class Program
         }
     }
     private static void SqliteClearPools() => Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+    private static async Task TestReleaseRegressionsAsync(ServiceProvider provider, string root)
+    {
+        var queue = new MusicQueue();
+        var channel = new BotVoiceChannel(10, 1, "voice");
+        var actor = new MusicActor(1, 10, true);
+        var song = new Song { Id = 1, Name = "Song 1" };
+        queue.Add(channel, [song, song, song], actor, new());
+        var entries = queue.Snapshot();
+        queue.Edit(entries[2].Id, "next", actor, true);
+        queue.Edit(entries[2].Id, "down", actor, true);
+        Check(queue.Take(false)?.Id == entries[0].Id, "Moving the pinned entry down must change actual playback order");
+        queue.Edit(entries[1].Id, "next", actor, true);
+        queue.Edit(entries[2].Id, "up", actor, true);
+        Check(queue.Take(false)?.Id == entries[2].Id, "Moving another entry up overrides an earlier play-next request");
+        Check(!queue.Edit(entries[1].Id, "unknown", actor, true).Success, "An unsupported queue edit cannot report success");
+        queue.Clear();
+        for (int q = 0; q < 100; q++) queue.Add(channel, [song], actor, new());
+        var rapid = queue.Snapshot();
+        queue.Edit(rapid[^1].Id, "next", actor, true);
+        queue.Undo(actor.UserId);
+        Check(queue.Snapshot().SequenceEqual(rapid.Take(99)), "Undo removes the newest batch even after rapid requests and moves");
+        queue.Add(channel, Enumerable.Repeat(song, 901), actor, new());
+        var full = queue.Snapshot();
+        queue.Append(entries[0]);
+        Check(full.Count == 1000 && queue.Snapshot().SequenceEqual(full), "Repeat cannot overflow a full queue or displace waiting requests");
+        Check(MusicViewService.Time(90061) == "25:01:01", "Discord queue wait times must not wrap at midnight");
+
+        var scopes = provider.GetRequiredService<IServiceScopeFactory>();
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["music_client:music_folder"] = Path.Combine(root, "music") + Path.DirectorySeparatorChar
+        }).Build();
+        var cache = new MediaCacheService(scopes, new FakeDownloader(), new FakeNormalizer(), config,
+            provider.GetRequiredService<LocalTrackLibrary>());
+        Check(cache.IsManaged(Path.Combine(root, "music", "1.norm.pcm")), "Cache folder accepts a trailing directory separator");
+        Check(!cache.IsManaged(""), "Empty file references in legacy rows are not cache files");
+        string unrelated = Path.Combine(root, "music", "recording.pcm");
+        string local = Path.Combine(root, "music", new string('A', 64) + ".audio");
+        await File.WriteAllBytesAsync(unrelated, [1, 2, 3]);
+        await File.WriteAllBytesAsync(local, [1, 2, 3]);
+        File.SetLastWriteTimeUtc(local, DateTime.UtcNow.AddDays(-90));
+        await provider.GetRequiredService<IMediaCache>().TrimAsync();
+        Check(File.Exists(unrelated) && File.Exists(local), "Cache cleanup leaves unrelated PCM and imported audio alone");
+        string obsolete = Path.Combine(root, "music", "28.norm.pcm");
+        await File.WriteAllBytesAsync(obsolete, [1, 2, 3]);
+        var cleaned = await cache.MaintainAsync(false);
+        Check(cleaned.Removed == 1 && !File.Exists(obsolete) && File.Exists(unrelated) && File.Exists(local),
+            "Maintenance counts only deleted cache entries and still removes invalid managed files");
+
+        using var scope = provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DiscordMusicDBContext>();
+        db.Songs.Add(new Song { Name = "Гром", AuthorName = "Artist", Link = "test:alternate" });
+        await db.SaveChangesAsync();
+        var repository = new SongRepository(db, new FixtureFinder(), cache);
+        Check((await repository.GetByQueryAsync("  гром  ")) is [{ Link: "test:alternate" }],
+            "Unicode catalog titles match case-insensitively without a provider lookup");
+        var versions = await repository.GetByQueryAsync("different releases");
+        Check(versions is [{ Link: "test:one" }, { Link: "test:two" }] && versions[0].Id != versions[1].Id,
+            "Different links for the same artist and title stay separate");
+        Check((await repository.GetByQueryAsync("  test:one  ")) is [{ Link: "test:one" }], "Direct links ignore surrounding whitespace");
+    }
+
+    private sealed class FixtureFinder : IVideoFinderService
+    {
+        public Task<List<FinderSongDTO>?> Find(string query, bool returnSong = false) => Task.FromResult<List<FinderSongDTO>?>(
+        [
+            new() { Name = "Гром", AuthorName = "Artist", Link = "test:one" },
+            new() { Name = "Гром", AuthorName = "Artist", Link = "test:two" }
+        ]);
+        public Task<string?> GetPlaylistName(string url) => Task.FromResult<string?>(null);
+    }
+
     private static void TestYtDlpMetadata()
     {
         var single = YtDlpMetadata.Parse("""

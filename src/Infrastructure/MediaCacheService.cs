@@ -30,7 +30,7 @@ public sealed class MediaCacheService : IMediaCache
         _scopes = scopes; _downloader = downloader; _normalizer = normalizer;
         _localTracks = localTracks;
         _config = config;
-        _root = Path.GetFullPath(config["music_client:music_folder"] ?? "music");
+        _root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(config["music_client:music_folder"] ?? "music"));
         _limit = long.TryParse(config["music_client:cache_limit_mb"], out long mb) ? Math.Clamp(mb, 64, 1048576) * 1024 * 1024 : 2L * 1024 * 1024 * 1024;
         _maxAgeDays = int.TryParse(config["music_client:cache_max_age_days"], out int days) ? Math.Clamp(days, 1, 3650) : 30;
         Directory.CreateDirectory(_root);
@@ -38,6 +38,7 @@ public sealed class MediaCacheService : IMediaCache
     }
     public bool IsManaged(string path)
     {
+        if (string.IsNullOrWhiteSpace(path)) return false;
         string full = Path.GetFullPath(path);
         return string.Equals(Path.GetDirectoryName(full), _root, StringComparison.OrdinalIgnoreCase)
             && (!File.Exists(full) || (File.GetAttributes(full) & FileAttributes.ReparsePoint) == 0);
@@ -117,16 +118,19 @@ public sealed class MediaCacheService : IMediaCache
         catch { Release(); throw; }
     }
 
-    public async Task<Stream> OpenAsync(Song song, CancellationToken cancellationToken = default)
+    public Task<Stream> OpenAsync(Song song, CancellationToken cancellationToken = default) =>
+        OpenCoreAsync(song, false, cancellationToken);
+
+    private async Task<Stream> OpenCoreAsync(Song song, bool replaceCompressed, CancellationToken cancellationToken)
     {
-        bool decodeOnPlayback = DecodeOnPlayback;
-        Stream? ready = await TryOpenReadyAsync(song, decodeOnPlayback, cancellationToken);
+        bool decodeOnPlayback = replaceCompressed || DecodeOnPlayback;
+        Stream? ready = replaceCompressed ? null : await TryOpenReadyAsync(song, decodeOnPlayback, cancellationToken);
         if (ready != null) return ready;
 
         await _prepare.WaitAsync(cancellationToken);
         try
         {
-            ready = await TryOpenReadyAsync(song, decodeOnPlayback, cancellationToken);
+            ready = replaceCompressed ? null : await TryOpenReadyAsync(song, decodeOnPlayback, cancellationToken);
             if (ready != null) return ready;
 
             using var scope = _scopes.CreateScope();
@@ -149,6 +153,7 @@ public sealed class MediaCacheService : IMediaCache
                     File.Move(temporary, destination, true);
                     entity.FilePath = destination;
                     entity.IsDownloaded = true;
+                    db.Entry(entity).Property(s => s.FilePath).IsModified = true;
                     db.Entry(entity).Property(s => s.IsDownloaded).IsModified = true;
                     await db.SaveChangesAsync(cancellationToken);
                     return Lease(destination);
@@ -210,9 +215,20 @@ public sealed class MediaCacheService : IMediaCache
         return await BufferedPcmStream.OpenAsync(file, token);
     }
 
-    private List<FileInfo> Files() => new DirectoryInfo(_root).EnumerateFiles()
-        .Where(f => (IsCompressed(f.Name) || f.Extension.Equals(".pcm", StringComparison.OrdinalIgnoreCase)) && IsManaged(f.FullName))
-        .ToList();
+    private List<FileInfo> Files(IEnumerable<Song> songs)
+    {
+        // A custom cache folder can also contain local tracks, effects or unrelated recordings.
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var song in songs)
+        {
+            names.Add(song.Id + ".norm.pcm");
+            names.Add(song.Id + ".audio");
+            if (song.FilePath is string path && path.EndsWith(".pcm", StringComparison.OrdinalIgnoreCase) &&
+                Guid.TryParseExact(Path.GetFileNameWithoutExtension(path), "D", out _) && IsManaged(path))
+                names.Add(Path.GetFileName(path));
+        }
+        return new DirectoryInfo(_root).EnumerateFiles().Where(f => names.Contains(f.Name) && IsManaged(f.FullName)).ToList();
+    }
     public Task<CacheReport> InspectAsync() => InspectAsync(CancellationToken.None);
 
     private async Task<CacheReport> InspectAsync(CancellationToken cancellationToken)
@@ -222,48 +238,58 @@ public sealed class MediaCacheService : IMediaCache
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            files = Files();
             using var scope = _scopes.CreateScope(); var db = scope.ServiceProvider.GetRequiredService<DiscordMusicDBContext>();
-            songs = await db.Songs.AsNoTracking().Where(s => s.IsDownloaded && s.LocalSource == null).ToListAsync(cancellationToken);
+            songs = await db.Songs.AsNoTracking().ToListAsync(cancellationToken);
+            files = Files(songs);
         }
         finally { _gate.Release(); }
 
         int invalid = files.Count(f => !ValidCachedFile(f.FullName));
         foreach (var file in files.Where(f => IsCompressed(f.FullName) && HasContent(f.FullName)))
             if (!await _normalizer.CanDecodeCompressedAsync(file.FullName, cancellationToken)) invalid++;
-        invalid += songs.Count(s => s.FilePath == null || !File.Exists(s.FilePath) ||
-            ValidCachedFile(s.FilePath) && !ValidCachedFile(s.FilePath, s.Duration));
+        invalid += songs.Count(s => s.IsDownloaded && s.LocalSource == null && (s.FilePath == null || !File.Exists(s.FilePath) ||
+            ValidCachedFile(s.FilePath) && !ValidCachedFile(s.FilePath, s.Duration)));
         return new(files.Sum(f => f.Length), _limit, files.Count, invalid);
     }
-    public async Task TrimAsync(CancellationToken cancellationToken = default)
+    public Task TrimAsync(CancellationToken cancellationToken = default) => TrimFilesAsync(cancellationToken);
+
+    private async Task<int> TrimFilesAsync(CancellationToken cancellationToken, HashSet<string>? retryPaths = null)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            var files = Files().OrderBy(f => f.LastWriteTimeUtc).ToList(); long bytes = files.Sum(f => f.Length);
             using var scope = _scopes.CreateScope(); var db = scope.ServiceProvider.GetRequiredService<DiscordMusicDBContext>();
             List<Song> songs = await db.Songs.ToListAsync(cancellationToken);
+            var files = Files(songs).OrderBy(f => f.LastWriteTimeUtc).ToList();
+            long bytes = files.Sum(f => f.Length);
+            int removed = 0;
+            var owners = songs.Where(s => !string.IsNullOrWhiteSpace(s.FilePath))
+                .ToLookup(s => Path.GetFullPath(s.FilePath!), StringComparer.OrdinalIgnoreCase);
             foreach (FileInfo file in files)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (retryPaths?.Contains(file.FullName) == true) continue;
                 lock (_leases) if (_leases.GetValueOrDefault(file.FullName) > 0) continue;
                 if (bytes <= _limit && file.LastWriteTimeUtc >= DateTime.UtcNow.AddDays(-_maxAgeDays) && ValidCachedFile(file.FullName)) continue;
                 long length = file.Length;
                 try { file.Delete(); } catch (IOException) { continue; }
                 bytes -= length;
-                foreach (Song song in songs.Where(s => s.FilePath != null && string.Equals(Path.GetFullPath(s.FilePath), file.FullName, StringComparison.OrdinalIgnoreCase)))
+                removed++;
+                foreach (Song song in owners[file.FullName])
                 {
                     if (song.LocalSource != null) song.FilePath = null;
                     song.IsDownloaded = song.LocalSource is { } source && _localTracks.GetPath(source) != null;
                 }
             }
             await db.SaveChangesAsync(cancellationToken);
+            return removed;
         }
         finally { _gate.Release(); }
     }
     public async Task<CacheReport> MaintainAsync(bool repair, CancellationToken cancellationToken = default)
     {
         int repaired = 0, failed = 0;
+        var retryPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (repair)
         {
             using var scope = _scopes.CreateScope(); var db = scope.ServiceProvider.GetRequiredService<DiscordMusicDBContext>();
@@ -274,20 +300,28 @@ public sealed class MediaCacheService : IMediaCache
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
-                    if (song.FilePath is string path && IsManaged(path) &&
-                        (IsCompressed(path) ? await CheckCompressedForRepairAsync(song, path, cancellationToken) : Valid(path, song.Duration)))
-                        continue;
-                    await using (await OpenAsync(song, cancellationToken)) { }
+                    bool replaceCompressed = false;
+                    if (song.FilePath is string path && IsManaged(path))
+                    {
+                        replaceCompressed = IsCompressed(path);
+                        if (replaceCompressed ? await CheckCompressedForRepairAsync(song, path, cancellationToken) : Valid(path, song.Duration))
+                            continue;
+                    }
+                    // Keep the damaged file registered until a replacement has passed decoding.
+                    await using (await OpenCoreAsync(song, replaceCompressed, cancellationToken)) { }
                     repaired++;
                 }
                 catch (OperationCanceledException) { throw; }
-                catch (Exception) { failed++; }
+                catch (Exception)
+                {
+                    if (!string.IsNullOrWhiteSpace(song.FilePath)) retryPaths.Add(Path.GetFullPath(song.FilePath));
+                    failed++;
+                }
             }
         }
-        int before = Files().Count;
-        await TrimAsync(cancellationToken);
+        int removed = await TrimFilesAsync(cancellationToken, retryPaths);
         CacheReport after = await InspectAsync(cancellationToken);
-        return after with { Removed = Math.Max(0, before - after.Files), Repaired = repaired, FailedRepairs = failed };
+        return after with { Removed = removed, Repaired = repaired, FailedRepairs = failed };
     }
 
     private async Task<bool> CheckCompressedForRepairAsync(Song song, string path, CancellationToken cancellationToken)
@@ -296,19 +330,15 @@ public sealed class MediaCacheService : IMediaCache
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            if (!IsManaged(fullPath)) throw new IOException("Небезопасный путь кэша.");
+            if (!string.Equals(fullPath, Destination(song.Id, true), StringComparison.OrdinalIgnoreCase))
+                throw new IOException("Файл не относится к кэшу этого трека.");
             if (HasContent(fullPath) && await _normalizer.CanDecodeCompressedAsync(fullPath, cancellationToken)) return true;
             lock (_leases) if (_leases.ContainsKey(fullPath)) throw new IOException("Файл кэша занят.");
 
             using var scope = _scopes.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<DiscordMusicDBContext>();
             var current = await db.Songs.FirstOrDefaultAsync(s => s.Id == song.Id, cancellationToken);
-            if (current == null || current.FilePath != path) return true;
-            File.Delete(fullPath);
-            current.FilePath = null;
-            current.IsDownloaded = false;
-            await db.SaveChangesAsync(cancellationToken);
-            return false;
+            return current == null || current.FilePath != path;
         }
         finally { _gate.Release(); }
     }

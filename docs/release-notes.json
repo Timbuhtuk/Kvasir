@@ -10,12 +10,16 @@
         "ru": [
           "Нажмите Ctrl+F в плейлисте и введите слова из названия или имени исполнителя. Esc очищает поиск. Каждая вкладка сервера запоминает свой запрос.",
           "Перетащите трек из плейлиста в очередь. Чтобы изменить порядок, перетащите заказ выше или ниже.",
-          "Сохраняйте треки из очереди и истории, перетаскивая их на плейлист. В очереди и плейлисте теперь видны число треков и общая длительность."
+          "Сохраняйте треки из очереди и истории, перетаскивая их на плейлист. В очереди и плейлисте теперь видны число треков и общая длительность.",
+          "Исправлены порядок воспроизведения после команды «Следующим», поиск по кириллице и выбор одноимённых записей по ссылке.",
+          "Очистка кэша сохраняет посторонние аудиофайлы. Если восстановление повреждённой записи прервала ошибка сети, его можно повторить."
         ],
         "en": [
           "Press Ctrl+F in a playlist and type words from the title or artist. Esc clears the search. Each server tab remembers its own query.",
           "Drag a playlist track into the queue. Drag requests up or down to reorder them.",
-          "Drop tracks from the queue or history onto a playlist to save them. The queue and playlist now show track counts and total duration."
+          "Drop tracks from the queue or history onto a playlist to save them. The queue and playlist now show track counts and total duration.",
+          "Fixed playback order after Play next, Cyrillic title matching and selection of same-title recordings by link.",
+          "Cache cleanup leaves unrelated audio files alone. You can retry a damaged download if a network error interrupts repair."
         ]
       }
     },

@@ -1,6 +1,7 @@
 using Kvasir.Media;
 using Application.Interfaces;
 using Entities.Models;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 namespace Infrastructure.Repository;
@@ -13,8 +14,13 @@ public sealed class SongRepository(DiscordMusicDBContext context, IVideoFinderSe
     public async Task<List<Song>?> GetByQueryAsync(string query, int maxSongs = 1000)
     {
         if (string.IsNullOrWhiteSpace(query)) return null;
-        string key = query.Trim().ToLower();
-        Song? existing = await context.Songs.AsNoTracking().FirstOrDefaultAsync(s => s.Link == query || s.Name.ToLower().Trim() == key);
+        query = query.Trim();
+        // SQLite's built-in lower() only handles ASCII.
+        var connection = (SqliteConnection)context.Database.GetDbConnection();
+        connection.CreateCollation("KVASIR_TITLE", StringComparer.OrdinalIgnoreCase.Compare);
+        Song? existing = await context.Songs.AsNoTracking()
+            .Where(s => s.Link == query || EF.Functions.Collate(s.Name.Trim(), "KVASIR_TITLE") == query)
+            .OrderByDescending(s => s.Link == query).ThenBy(s => s.Id).FirstOrDefaultAsync();
         List<Song> songs = new();
         if (existing != null) songs.Add(existing);
         else
@@ -27,7 +33,9 @@ public sealed class SongRepository(DiscordMusicDBContext context, IVideoFinderSe
             {
                 foreach (var dto in found)
                 {
-                    Song? song = await context.Songs.FirstOrDefaultAsync(s => dto.Link != null && s.Link == dto.Link || s.Name == dto.Name && s.AuthorName == dto.AuthorName);
+                    Song? song = !string.IsNullOrWhiteSpace(dto.Link)
+                        ? await context.Songs.FirstOrDefaultAsync(s => s.Link == dto.Link)
+                        : await context.Songs.FirstOrDefaultAsync(s => s.LocalSource == null && s.Name == dto.Name && s.AuthorName == dto.AuthorName);
                     if (song == null)
                     {
                         song = new Song { Name = dto.Name, AuthorName = dto.AuthorName, Duration = dto.Duration, Link = dto.Link };

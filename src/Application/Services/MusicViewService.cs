@@ -56,7 +56,12 @@ public sealed class MusicViewService : IAsyncDisposable
             new BotText($"-# Громкость {settings.Volume}% · повтор: {RepeatName(_music.Repeat)} · чередование: {(settings.FairQueue ? "вкл" : "выкл")}" + (_music.LastError == null ? "" : "\n⚠ " + _music.LastError))
         });
     }
-    public static string Time(double seconds) => TimeSpan.FromSeconds(Math.Max(0, double.IsFinite(seconds) ? seconds : 0)).ToString(seconds >= 3600 ? @"h\:mm\:ss" : @"m\:ss");
+    public static string Time(double seconds)
+    {
+        if (!double.IsFinite(seconds) || seconds < 0 || seconds >= TimeSpan.MaxValue.TotalSeconds) return "0:00";
+        var time = TimeSpan.FromSeconds(seconds);
+        return time.TotalHours >= 1 ? $"{(long)time.TotalHours}:{time.Minutes:00}:{time.Seconds:00}" : time.ToString(@"m\:ss");
+    }
     private static string RepeatName(string mode) => mode switch { "track" => "трек", "queue" => "очередь", _ => "выкл" };
 
     public async Task<BotMessageContent> PersonalPanelAsync(MusicActor actor, string? notice = null)
