@@ -8,6 +8,7 @@
       },
       "notes": {
         "ru": [
+          "Автономный файл теперь называется Kvasir.exe. При переходе с 1.4.1 или более ранней версии скачайте его вручную один раз. Настройки и библиотека сохранятся.",
           "Нажмите Ctrl+F в плейлисте и введите слова из названия или имени исполнителя. Esc очищает поиск. Каждая вкладка сервера запоминает свой запрос.",
           "Перетащите трек из плейлиста в очередь. Чтобы изменить порядок, перетащите заказ выше или ниже.",
           "Сохраняйте треки из очереди и истории, перетаскивая их на плейлист. В очереди и плейлисте теперь видны число треков и общая длительность.",
@@ -15,6 +16,7 @@
           "Очистка кэша сохраняет посторонние аудиофайлы. Если восстановление повреждённой записи прервала ошибка сети, его можно повторить."
         ],
         "en": [
+          "The standalone file is now called Kvasir.exe. When upgrading from 1.4.1 or earlier, download it manually once. Your settings and library carry over.",
           "Press Ctrl+F in a playlist and type words from the title or artist. Esc clears the search. Each server tab remembers its own query.",
           "Drag a playlist track into the queue. Drag requests up or down to reorder them.",
           "Drop tracks from the queue or history onto a playlist to save them. The queue and playlist now show track counts and total duration.",

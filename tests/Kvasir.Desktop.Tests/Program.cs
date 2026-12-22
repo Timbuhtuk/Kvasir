@@ -64,33 +64,36 @@ internal static class Program
 
     private static void UpdatePackageChecks()
     {
-        const string download = "https://github.com/Timbuhtuk/Kvasir/releases/download/v1.4.2/";
+        const string download = "https://github.com/Timbuhtuk/Kvasir/releases/download/v1.5.0/";
         string checksum = new('a', 64);
         var installed = new Version(1, 4, 1);
 
         JsonElement ReleaseWithAsset(string name, string url, string digest) => JsonSerializer.SerializeToElement(new
         {
-            tag_name = "v1.4.2",
+            tag_name = "v1.5.0",
             draft = false,
             prerelease = false,
             assets = new[] { new { name, browser_download_url = url, digest, size = 320_000_000 } }
         });
 
-        var stable = ReleaseWithAsset("Quassir.exe", download + "Quassir.exe", $"sha256:{checksum}");
+        var stable = ReleaseWithAsset("Kvasir.exe", download + "Kvasir.exe", $"sha256:{checksum}");
         var package = GitHubUpdater.ReadRelease(stable, installed)?.Installer;
-        Check(package is { Size: 320_000_000 } && package.Version == new Version(1, 4, 2) &&
-            package.Url.AbsoluteUri == download + "Quassir.exe" && package.Sha256 == checksum,
-            "The updater selects Quassir.exe and reads the version from the release tag");
-        Check(GitHubUpdater.ReadRelease(stable, new Version(1, 4, 2)) is null,
+        Check(package is { Size: 320_000_000 } && package.Version == new Version(1, 5, 0) &&
+            package.Url.AbsoluteUri == download + "Kvasir.exe" && package.Sha256 == checksum,
+            "The updater selects Kvasir.exe and reads the version from the release tag");
+        Check(GitHubUpdater.ReadRelease(stable, new Version(1, 5, 0)) is null,
             "A release with the installed version is not an update");
 
-        var legacy = ReleaseWithAsset("Kvasir-v1.4.2-win-x64.exe", download + "Kvasir-v1.4.2-win-x64.exe", $"sha256:{checksum}");
+        var previous = ReleaseWithAsset("Quassir.exe", download + "Quassir.exe", $"sha256:{checksum}");
+        Check(GitHubUpdater.ReadRelease(previous, installed) is { Installer: null },
+            "A release using the former filename cannot replace Kvasir.exe");
+        var legacy = ReleaseWithAsset("Kvasir-v1.5.0-win-x64.exe", download + "Kvasir-v1.5.0-win-x64.exe", $"sha256:{checksum}");
         Check(GitHubUpdater.ReadRelease(legacy, installed) is { Installer: null },
             "A versioned asset does not qualify as the standalone update package");
-        var wrongUrl = ReleaseWithAsset("Quassir.exe", download.Replace("v1.4.2", "v1.4.1") + "Quassir.exe", $"sha256:{checksum}");
+        var wrongUrl = ReleaseWithAsset("Kvasir.exe", download.Replace("v1.5.0", "v1.4.1") + "Kvasir.exe", $"sha256:{checksum}");
         Check(GitHubUpdater.ReadRelease(wrongUrl, installed) is { Installer: null },
             "The standalone update URL must point to the matching release tag");
-        var wrongDigest = ReleaseWithAsset("Quassir.exe", download + "Quassir.exe", checksum);
+        var wrongDigest = ReleaseWithAsset("Kvasir.exe", download + "Kvasir.exe", checksum);
         Check(GitHubUpdater.ReadRelease(wrongDigest, installed) is { Installer: null },
             "The standalone update still requires a GitHub SHA-256 digest");
     }

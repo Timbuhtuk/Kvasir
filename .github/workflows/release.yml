@@ -4,7 +4,7 @@ permissions:
   contents: write
 
 env:
-  KVASIR_STANDALONE_ASSET: Quassir.exe
+  KVASIR_STANDALONE_ASSET: Kvasir.exe
 
 on:
   push:

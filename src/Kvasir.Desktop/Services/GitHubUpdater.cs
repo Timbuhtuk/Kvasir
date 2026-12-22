@@ -11,7 +11,7 @@ internal static class GitHubUpdater
 {
     private const string Releases = "https://github.com/Timbuhtuk/Kvasir/releases/";
     private const string LatestReleaseApi = "https://api.github.com/repos/Timbuhtuk/Kvasir/releases/latest";
-    private const string StandaloneAssetName = "Quassir.exe";
+    private const string StandaloneAssetName = "Kvasir.exe";
     private const long MaximumBytes = 1024L * 1024 * 1024;
     private static readonly HttpClient Client = CreateClient();
 
