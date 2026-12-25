@@ -48,6 +48,8 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
     private double _positionSample, _positionCorrection;
     private long _positionSampleTime;
     private int? _currentTrackId;
+    private Guid? _currentEntryId;
+    private bool _canGoPrevious, _isMuted;
     private string? _coverVideoId;
     private CancellationTokenSource? _coverRequest;
     private BitmapSource? _currentCover;
@@ -151,6 +153,10 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
     public double Duration { get; private set; }
     public bool IsPreparingPlayback => Running && _connected && !_lifecycleBusy && _currentTrackId.HasValue && _playback == "None";
     public bool CanSeek => GuildEnabled && Duration > 0 && !IsPreparingPlayback;
+    public bool CanGoPrevious => _canGoPrevious;
+    public string MediaPlaybackState => Running && _connected && !_lifecycleBusy && _loadedGuild == SelectedGuild?.Id ? _playback : "None";
+    public string MuteIcon => _isMuted ? "VolumeMuted" : "Volume";
+    public string MuteHint => UiText.Get(_isMuted ? "UnmuteAudio" : "MuteAudio");
     public string PlayIcon => _playback == "Paused" || _playback == "None" ? "Play" : "Pause";
     public string PlayHint => _playback is "Paused" or "None" ? UiText.Get("ResumePlayback") : UiText.Get("PausePlayback");
     public string RepeatIcon => _repeat == "track" ? "RepeatOne" : "Repeat";
@@ -541,7 +547,23 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
         // Capture the target and all inputs before awaiting: switching tabs never retargets a command.
         try
         {
-            if (action == "toggle-play") action = _playback == "Paused" || _playback == "None" ? "resume" : "pause";
+            if (action is "seek-backward" or "seek-forward")
+            {
+                if (!CanSeek) return;
+                double offset = action == "seek-backward" ? -15 : 15;
+                request = request with { Number = Math.Clamp(Position + offset, 0, Math.Max(0, Duration - 0.02)) };
+                action = "seek";
+            }
+            else if (action == "seek")
+            {
+                if (!double.TryParse(SeekText, NumberStyles.Float, CultureInfo.InvariantCulture, out double seconds))
+                {
+                    if (!TimeSpan.TryParseExact(SeekText, new[] { @"m\:ss", @"mm\:ss", @"h\:mm\:ss", @"hh\:mm\:ss" }, CultureInfo.InvariantCulture, out var time))
+                        throw new ArgumentException(UiText.Get("SeekInputHint"));
+                    seconds = time.TotalSeconds;
+                }
+                request = request with { Number = seconds };
+            }
             if (action == "cycle-repeat") action = "repeat-" + (_repeat == "off" ? "track" : _repeat == "track" ? "queue" : "off");
             request = request with { Action = action };
             if (parameter is RemoveEffect remove) request = request with { EffectId = remove.Id };
@@ -566,16 +588,6 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
             if (action.StartsWith("repeat-", StringComparison.Ordinal)) request = request with { Action = "repeat", Value = action[7..] };
             if (action == "volume") request = request with { Number = Math.Round(Volume) };
             if (action == "seek-position") request = request with { Action = "seek", Number = Position };
-            if (action == "seek")
-            {
-                if (!double.TryParse(SeekText, NumberStyles.Float, CultureInfo.InvariantCulture, out double seconds))
-                {
-                    if (!TimeSpan.TryParseExact(SeekText, new[] { @"m\:ss", @"mm\:ss", @"h\:mm\:ss", @"hh\:mm\:ss" }, CultureInfo.InvariantCulture, out var time))
-                        throw new ArgumentException(UiText.Get("SeekInputHint"));
-                    seconds = time.TotalSeconds;
-                }
-                request = request with { Number = seconds };
-            }
             if (action == "settings")
             {
                 if (!int.TryParse(Limit, out int limit) || limit is < 1 or > 1000) throw new ArgumentException(UiText.Get("TrackLimitInputHint"));
@@ -588,6 +600,7 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
         catch (ArgumentException ex) { Error(ex.Message, true, "input"); return; }
         _seekPending = request.Action == "seek";
         int? seekTrack = _seekPending ? _currentTrackId : null;
+        Guid? seekEntry = _currentEntryId;
         _busy = true; RefreshCommands();
         var sessionToken = _session.Token;
         var import = parameter as FileImport;
@@ -636,7 +649,8 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
                 if (response.State is { } state)
                 {
                     // The audio loop may apply a successful seek just after the bot takes its snapshot.
-                    if (response.Success && seekTrack != null && state.Current?.Id == seekTrack && state.GuildId == current.GuildId)
+                    if (response.Success && seekTrack != null && state.Current?.Id == seekTrack &&
+                        state.CurrentEntryId == seekEntry && state.GuildId == current.GuildId)
                         state = state with { Position = current.Number };
                     if (_seekPending && tab == SelectedTab) _positionSampleTime = 0;
                     _seekPending = false;
@@ -768,7 +782,7 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
         _applying = true;
         try
         {
-            bool sameTrack = _loadedGuild == state.GuildId && _currentTrackId == state.Current?.Id;
+            bool sameTrack = _loadedGuild == state.GuildId && _currentTrackId == state.Current?.Id && _currentEntryId == state.CurrentEntryId;
             _loadedGuild = state.GuildId;
             Channels = state.Channels; Raise(nameof(Channels));
             SelectedChannel = Channels.FirstOrDefault(c => c.Id == (state.VoiceChannelId ?? channel));
@@ -789,6 +803,8 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
                 state.Status == "None" ? UiText.Get("PreparingAudio") : state.Current.Author;
             UpdateCurrentCover(state.Current?.Link);
             UpdatePlaybackPosition(state, sameTrack, isLive);
+            _canGoPrevious = state.CanGoPrevious;
+            _isMuted = state.IsMuted;
             _repeat = state.Repeat;
             if (!_settingsDirty && state.Settings is { } settings)
             {
@@ -868,6 +884,7 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
 
         _playback = state.Status;
         _currentTrackId = state.Current?.Id;
+        _currentEntryId = state.CurrentEntryId;
         _positionSample = reported;
         _positionSampleTime = isLive && playing ? Stopwatch.GetTimestamp() : 0;
         _positionCorrection = smooth ? drift : 0;
@@ -900,6 +917,8 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
         _positionTimer.Stop();
         _editingPosition = false;
         _currentTrackId = null;
+        _currentEntryId = null;
+        _canGoPrevious = _isMuted = false;
         _position = _positionSample = _positionCorrection = Duration = 0;
         _positionSampleTime = 0;
     }
@@ -910,7 +929,7 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
         ShowMediaStatus([], 0);
         foreach (var tab in OpenServers)
             if (tab.Snapshot is { } snapshot)
-                tab.Snapshot = snapshot with { Current = null, Status = "None", Position = 0, Repeat = "off", VoiceChannelId = null, Queue = [], Import = null, LastError = null, LastErrorDetail = null,
+                tab.Snapshot = snapshot with { Current = null, CurrentEntryId = null, CanGoPrevious = false, IsMuted = false, Status = "None", Position = 0, Repeat = "off", VoiceChannelId = null, Queue = [], Import = null, LastError = null, LastErrorDetail = null,
                     Songs = snapshot.Songs.Select(InterruptDownload).ToArray(), Mix = snapshot.Mix is { } mix ? mix with { ActiveEffects = 0 } : null };
         CurrentTitle = UiText.Get("NothingPlaying"); CurrentDetail = UiText.Get("BotStoppedStatus");
         _playback = "None"; _repeat = "off"; ClearPlaybackPosition();
@@ -941,6 +960,7 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
     private void RaisePlayer()
     {
         foreach (string name in new[] { nameof(CurrentTitle), nameof(CurrentDetail), nameof(Duration), nameof(Position), nameof(PositionText), nameof(RepeatText), nameof(RepeatIcon), nameof(RepeatEnabled), nameof(PlayIcon), nameof(PlayHint), nameof(IsPreparingPlayback), nameof(CanSeek) }) Raise(name);
+        Raise(nameof(CanGoPrevious)); Raise(nameof(MuteIcon)); Raise(nameof(MuteHint)); Raise(nameof(MediaPlaybackState));
     }
     private void SetImport(ImportItem? import)
     {
@@ -989,6 +1009,7 @@ public sealed partial class ControlViewModel : INotifyPropertyChanged, IDisposab
     }
     private void RefreshCommands()
     {
+        Raise(nameof(MediaPlaybackState));
         SyncPositionTimer();
         foreach (string name in new[] { nameof(Running), nameof(CanStart), nameof(CanStop), nameof(CanSelect), nameof(GuildEnabled), nameof(CanSeek), nameof(WelcomeTitle), nameof(WelcomeDetail), nameof(SoundboardEnabled) }) Raise(name);
         Raise(nameof(ConnectionState));

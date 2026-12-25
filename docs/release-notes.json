@@ -1,6 +1,31 @@
 {
   "releases": [
     {
+      "version": "1.6.0",
+      "title": {
+        "ru": "Медиаклавиши и переход к предыдущему треку",
+        "en": "Media keys and previous track"
+      },
+      "notes": {
+        "ru": [
+          "Play/Pause, Previous и Next работают через медиаклавиши Windows, в том числе когда Windows направляет команды в свёрнутый Kvasir.",
+          "Кнопка «Предыдущий трек» возвращает к прослушанному треку. Кнопка «Следующий трек» ведёт обратно по порядку воспроизведения, затем продолжает очередь.",
+          "В меню плеера можно перемотать трек на 15 секунд в обе стороны.",
+          "Кнопка динамика и клавиша Mute в активном окне выключают звук Kvasir. При включении звука сохраняются уровни музыки и эффектов.",
+          "В выпуск также вошли поиск по трекам плейлиста, перетаскивание в очереди и исправления кэша из v1.5.0.",
+          "При обновлении с v1.4.1 или более ранней версии скачайте Kvasir.exe вручную один раз."
+        ],
+        "en": [
+          "Windows media keys support Play/Pause, Previous and Next, including when Windows routes media commands to Kvasir in the background.",
+          "Previous track returns to a played track. Next track retraces the playback order and then continues the queue.",
+          "The player menu can seek 15 seconds in either direction.",
+          "Use the speaker button or the Mute key when Kvasir has focus. Unmuting restores the music and effects levels.",
+          "This release also includes playlist track search, queue drag and drop, and cache fixes from v1.5.0.",
+          "When upgrading from v1.4.1 or earlier, download Kvasir.exe manually once."
+        ]
+      }
+    },
+    {
       "version": "1.5.0",
       "title": {
         "ru": "Поиск по трекам и перетаскивание в очереди",

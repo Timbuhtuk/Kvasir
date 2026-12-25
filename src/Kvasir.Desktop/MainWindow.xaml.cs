@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using Kvasir.Control;
 using Kvasir.Configuration;
@@ -22,6 +23,7 @@ public partial class MainWindow : Window
     private bool _closing, _canClose, _errorOpen;
     private JournalWindow? _journal;
     private SoundboardWindow? _soundboardWindow;
+    private WindowsMediaControls? _mediaControls;
 
     public MainWindow()
     {
@@ -32,6 +34,11 @@ public partial class MainWindow : Window
         _viewModel.ProblemRaised += ShowProblemAsync;
         _viewModel.CommandSucceeded += (message, server) => Notifications.Show(message, NotificationKind.Success, server ?? UiText.Get("Done"));
         _viewModel.RequestToken = ShowTokenAsync;
+        SourceInitialized += (_, _) =>
+        {
+            if (HwndSource.FromHwnd(new WindowInteropHelper(this).Handle) is HwndSource source)
+                _mediaControls = new WindowsMediaControls(source, _viewModel);
+        };
         InitializeUpdateChecks();
         Loaded += async (_, _) =>
         {
@@ -92,6 +99,7 @@ public partial class MainWindow : Window
             if (!await _viewModel.StopAsync()) return false;
             startHelper?.Invoke();
             _soundboardWindow?.Close();
+            _mediaControls?.Dispose();
             _viewModel.Dispose(); _canClose = true; Close();
             return true;
         }
@@ -160,6 +168,12 @@ public partial class MainWindow : Window
     private void PlayerMenu_Click(object sender, RoutedEventArgs e)
     {
         var menu = Menu(sender);
+        if (_viewModel.CanSeek)
+        {
+            AddAction(menu, UiText.Get("SeekBackward"), "seek-backward", "Rewind");
+            AddAction(menu, UiText.Get("SeekForward"), "seek-forward", "FastForward");
+            menu.Items.Add(new Separator());
+        }
         AddAction(menu, UiText.Get("StopAndClearQueue"), "stop", "Stop");
         AddAction(menu, UiText.Get("LeaveVoiceChannel"), "disconnect", "Disconnect");
         menu.IsOpen = true;

@@ -52,6 +52,7 @@ internal static class Program
             LayoutChecks();
             PlaylistColumnsLayoutChecks();
             PlaybackProgressChecks();
+            MediaKeyChecks();
             Console.WriteLine($"PASS: {_checks} desktop checks; configuration, appearance, localization, problem dialogs, server tabs, WPF layout.");
         }
         finally
@@ -60,6 +61,15 @@ internal static class Program
             if (Path.GetDirectoryName(full) == Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar) && Path.GetFileName(full).StartsWith("kvasir-desktop-tests-", StringComparison.Ordinal))
                 Directory.Delete(full, true);
         }
+    }
+
+    private static void MediaKeyChecks()
+    {
+        string? Decode(int command) => WindowsMediaControls.DecodeAppCommand(new IntPtr(((command | 0x8000) << 16) | 2));
+        Check(Decode(14) == "toggle-play" && Decode(46) == "resume" && Decode(47) == "pause", "Windows media play and pause commands");
+        Check(Decode(11) == "skip" && Decode(12) == "previous", "Windows next and previous track commands");
+        Check(Decode(49) == "seek-forward" && Decode(50) == "seek-backward", "Windows forward and rewind commands");
+        Check(Decode(8) == "toggle-mute" && Decode(9) == null, "Windows mute is handled and unrelated volume commands pass through");
     }
 
     private static void UpdatePackageChecks()

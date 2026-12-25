@@ -413,15 +413,23 @@ internal static partial class Program
     private static async Task TestPlaybackAndPanelsAsync(ServiceProvider provider, string root)
     {
         var prefs = provider.GetRequiredService<IMusicPreferences>(); await prefs.SaveSettingsAsync(1, new GuildMusicSettings { VoteSkip = true, Volume = 50 });
-        FakeConnector connector = new(); FakePlaybackCache audio = new();
+        FakeConnector connector = new(); FakePlaybackCache audio = new() { Sample = 1000 };
         await using TrackService tracks = new(provider.GetRequiredService<IServiceScopeFactory>(), audio);
         await using MusicClientService music = new(new Guild { DiscordId = 1, Name = "One" }, connector, provider.GetRequiredService<IServiceScopeFactory>(), tracks, prefs);
         MusicActor first = new(101, 10); MusicActor second = new(102, 10); MusicActor manager = first with { IsManager = true };
         music.music_view.Session(first.UserId).PlaylistId = 1;
         Check(music.music_view.Session(second.UserId).PlaylistId == null, "Navigation isolated per user");
         Song song = new() { Id = 1, Name = "Track @everyone", Duration = 10, AuthorName = "Artist" };
-        await music.EnqueueAsync(new(10, 1, "voice"), first, songs: new[] { song, song.withClone(2) });
+        await music.EnqueueAsync(new(10, 1, "voice"), first, songs: new[] { song, song.withClone(2), song });
         await Until(() => music.Status == Entities.Enums.PlaybackStatus.Playing);
+        Guid firstEntry = music.Current!.Id;
+        Check(!(await music.PreviousAsync(manager)).Success, "Previous is unavailable on the first track");
+        var frames = connector.LastVoice!.Frames;
+        await Until(() => frames.Any(f => BinaryPrimitives.ReadInt16LittleEndian(f) == 500));
+        Check(music.ToggleMute().Success && music.IsMuted && music.Settings.Volume == 50, "Mute preserves the configured volume");
+        await Until(() => frames.LastOrDefault() is { } muted && muted.All(b => b == 0));
+        Check(music.ToggleMute().Success && !music.IsMuted, "Mute toggles off");
+        await Until(() => frames.LastOrDefault() is { } restored && BinaryPrimitives.ReadInt16LittleEndian(restored) == 500);
         Check(!(await music.PauseAsync(new MusicActor(103, 99))).Success, "Other voice channel cannot control player");
         Check((await music.PauseAsync(manager, true)).Success, "Pause");
         Check((await music.PauseAsync(manager, true)).Success && music.Status == Entities.Enums.PlaybackStatus.Paused, "Pause command is idempotent");
@@ -431,7 +439,20 @@ internal static partial class Program
         Check((await music.SkipAsync(first, new ulong[] { 101, 102, 103 })).Message.Contains("1/2"), "Strict majority needed");
         Check((await music.SkipAsync(first, new ulong[] { 101, 102, 103 })).Message.Contains("1/2"), "Duplicate vote not counted");
         Check((await music.SkipAsync(second, new ulong[] { 101, 102, 103 })).Message.Contains("пропущен"), "Majority skips");
-        await Until(() => music.Current?.Song.Id == 2);
+        await Until(() => music.Current?.Song.Id == 2 && music.CanGoPrevious);
+        Guid secondEntry = music.Current!.Id;
+        await music.SkipAsync(manager, []);
+        await Until(() => music.Current is { } current && current.Song.Id == song.Id && current.Id != firstEntry && music.CanGoPrevious);
+        Guid thirdEntry = music.Current!.Id;
+        Check((await music.PreviousAsync(manager)).Success, "Previous returns across duplicate songs by queue entry");
+        await Until(() => music.Current?.Id == secondEntry && music.CanGoPrevious);
+        Check((await music.PreviousAsync(manager)).Success, "Previous can step back more than once");
+        await Until(() => music.Current?.Id == firstEntry && music.Status == Entities.Enums.PlaybackStatus.Playing);
+        Check(!music.CanGoPrevious, "Previous stops at the beginning of playback history");
+        await music.SkipAsync(manager, []);
+        await Until(() => music.Current?.Id == secondEntry && music.CanGoPrevious);
+        await music.SkipAsync(manager, []);
+        await Until(() => music.Current?.Id == thirdEntry && music.CanGoPrevious);
         await music.SetRepeatAsync(manager, "track");
         Check((await music.StopAsync(manager, true)).Success, "Stop breaks repeat and disconnects");
         Check(music.Current == null && music.Queue.Snapshot().Count == 0 && music.VoiceChannelId == null, "Stop resets state");

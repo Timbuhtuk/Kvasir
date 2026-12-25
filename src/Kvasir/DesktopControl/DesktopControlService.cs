@@ -173,7 +173,10 @@ public sealed class DesktopControlService(GatewayClient gateway, IBotConnector c
                 break;
             case "pause": result = await music.PauseAsync(actor, true); break;
             case "resume": result = await music.PauseAsync(actor, false); break;
+            case "toggle-play": result = await music.PauseAsync(actor); break;
+            case "previous": result = await music.PreviousAsync(actor); break;
             case "skip": result = await music.SkipAsync(actor, []); break;
+            case "toggle-mute": result = music.ToggleMute(); break;
             case "stop": result = await music.StopAsync(actor); break;
             case "disconnect": result = await music.StopAsync(actor, true); break;
             case "repeat": result = await music.SetRepeatAsync(actor, request.Value ?? "off"); break;
@@ -330,6 +333,7 @@ public sealed class DesktopControlService(GatewayClient gateway, IBotConnector c
         var playlists = guild == null ? [] : (await library.ListAsync(guild.Id, actor))
             .Select(p => new PlaylistItem(p.Id, p.Name, p.AuthorId, p.IsPublic, p.Songs.Count) { IsLocal = p.IsLocal }).ToArray();
         int? preparingSongId = cache.PreparingSongId;
+        var current = music?.Current;
         return new ControlState
         {
             Ready = connector.CurrentUserId != 0,
@@ -340,7 +344,8 @@ public sealed class DesktopControlService(GatewayClient gateway, IBotConnector c
             Channels = guild != null && gateway.Cache.Guilds.TryGetValue(guild.Id, out var cached)
                 ? cached.Channels.Values.OfType<VoiceGuildChannel>().Select(c => new ChannelItem(c.Id, c.Name)).OrderBy(c => c.Name).ToArray() : [],
             VoiceChannelId = music?.VoiceChannelId,
-            Current = music?.Current is { } current ? ToTrack(current.Song) : null,
+            Current = current == null ? null : ToTrack(current.Song),
+            CurrentEntryId = current?.Id, CanGoPrevious = music?.CanGoPrevious == true, IsMuted = music?.IsMuted == true,
             Status = music?.Status.ToString() ?? "None", Position = music?.PositionSeconds ?? 0,
             Repeat = music?.Repeat ?? "off", LastError = music?.LastError, LastErrorDetail = music?.LastErrorDetail,
             Queue = music?.Queue.Snapshot().Select(e => new QueueItem(e.Id, ToTrack(e.Song), e.RequestedBy)).ToArray() ?? [],

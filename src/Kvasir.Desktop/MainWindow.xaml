@@ -949,6 +949,8 @@
                             <icons:SvgIcon Kind="Shuffle" />
                         </Button>
                         <Button Style="{StaticResource IconButton}" Command="{Binding ActionCommand}" CommandParameter="cycle-repeat" ToolTip="{Binding RepeatText}" AutomationProperties.Name="{loc:Translate ToggleRepeat}" Margin="0,0,12,0"><icons:SvgIcon Kind="{Binding RepeatIcon}"><icons:SvgIcon.Style><Style TargetType="icons:SvgIcon"><Setter Property="Opacity" Value="0.4" /><Style.Triggers><DataTrigger Binding="{Binding RepeatEnabled}" Value="True"><Setter Property="Opacity" Value="1" /></DataTrigger></Style.Triggers></Style></icons:SvgIcon.Style></icons:SvgIcon></Button>
+                        <Button Style="{StaticResource IconButton}" Command="{Binding ActionCommand}" CommandParameter="previous" IsEnabled="{Binding CanGoPrevious}"
+                                ToolTip="{loc:Translate PreviousTrack}" AutomationProperties.Name="{loc:Translate PreviousTrack}" Margin="0,0,8,0"><icons:SvgIcon Kind="Previous" /></Button>
                         <Button Style="{StaticResource PlayPauseButton}" Command="{Binding ActionCommand}" CommandParameter="toggle-play" ToolTip="{Binding PlayHint}" AutomationProperties.Name="{loc:Translate TogglePlayback}"><icons:SvgIcon Kind="{Binding PlayIcon}" Width="24" Height="24" /></Button>
                         <Button Style="{StaticResource IconButton}" Command="{Binding ActionCommand}" CommandParameter="skip" ToolTip="{loc:Translate NextTrack}" AutomationProperties.Name="{loc:Translate NextTrack}" Margin="8,0,0,0"><icons:SvgIcon Kind="Skip" /></Button>
                         <Button Style="{StaticResource IconButton}" Click="PlayerMenu_Click" ToolTip="{loc:Translate More}" AutomationProperties.Name="{loc:Translate MorePlayerActions}"><icons:SvgIcon Kind="More" /></Button>
@@ -958,7 +960,10 @@
                                       AutomationProperties.Name="{loc:Translate PlaybackPanel}">
                             <icons:SvgIcon Kind="Queue" />
                         </ToggleButton>
-                        <icons:SvgIcon Kind="Volume" Width="18" Height="18" Margin="10,0,10,0" />
+                        <Button Style="{StaticResource IconButton}" Command="{Binding ActionCommand}" CommandParameter="toggle-mute" IsEnabled="{Binding GuildEnabled}"
+                                ToolTip="{Binding MuteHint}" AutomationProperties.Name="{Binding MuteHint}" Margin="4,0">
+                            <icons:SvgIcon Kind="{Binding MuteIcon}" Width="18" Height="18" />
+                        </Button>
                         <Slider Value="{Binding Volume}" Minimum="0" Maximum="100" Width="100" VerticalAlignment="Center" IsEnabled="{Binding GuildEnabled}"
                                 PreviewMouseLeftButtonDown="PlayerEdit_Start" PreviewKeyDown="PlayerEdit_KeyDown" LostMouseCapture="PlayerEdit_LostCapture"
                                 PreviewMouseLeftButtonUp="Volume_Changed" PreviewKeyUp="Volume_KeyUp"

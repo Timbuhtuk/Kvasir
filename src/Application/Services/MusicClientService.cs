@@ -12,6 +12,7 @@ namespace Application.Services;
 public sealed class MusicClientService : IAsyncDisposable
 {
     private const int BYTES_PER_SECOND = 192000;
+    private const int PlaybackHistoryLimit = 50;
     private readonly object _sync = new();
     private readonly TrackService _tracks;
     private readonly IBotConnector _connector;
@@ -31,11 +32,15 @@ public sealed class MusicClientService : IAsyncDisposable
     private long _position;
     private long? _seek;
     private bool _skipRequested;
+    private bool _previousRequested;
+    private volatile bool _muted;
     private bool _disposed;
     private bool _stopping;
     private IBotVoiceConnection? _voice;
     private ulong? _voiceChannel;
     private readonly List<Song> _history = new();
+    private readonly List<QueueEntry> _playbackOrder = new();
+    private int _playbackIndex = -1;
     public ulong GuildId { get; }
     public MusicQueue Queue { get; } = new();
     public MusicViewService music_view { get; }
@@ -47,6 +52,8 @@ public sealed class MusicClientService : IAsyncDisposable
     public string? LastError { get; private set; }
     public string? LastErrorDetail { get; private set; }
     public IReadOnlyList<Song> History { get { lock (_sync) return _history.ToArray(); } }
+    public bool CanGoPrevious { get { lock (_sync) return _status != PlaybackStatus.None && !_skipRequested && _playbackIndex > 0; } }
+    public bool IsMuted => _muted;
     public GuildMusicSettings Settings => _preferences.GetSettings(GuildId);
 
     public MusicClientService(Guild guild, IBotConnector connector, IServiceScopeFactory scopes, TrackService tracks, IMusicPreferences preferences)
@@ -125,7 +132,8 @@ public sealed class MusicClientService : IAsyncDisposable
         while (!token.IsCancellationRequested && _effects.ActiveCount > 0 && Queue.Snapshot().Count == 0)
         {
             GuildMusicSettings settings = _settings;
-            _effects.Mix(buffer, 0, settings.Volume, settings.EffectsVolume, settings.DuckMusic);
+            bool muted = _muted;
+            _effects.Mix(buffer, 0, muted ? 0 : settings.Volume, muted ? 0 : settings.EffectsVolume, settings.DuckMusic);
             await output.WriteAsync(buffer, token);
         }
         if (_effects.ActiveCount == 0) await output.FlushAsync(token);
@@ -140,7 +148,8 @@ public sealed class MusicClientService : IAsyncDisposable
             lock (_sync)
             {
                 if (_stopping) { _playbackTask = Task.CompletedTask; return; }
-                entry = repeatTrack ?? Queue.Take(_settings.FairQueue, previousUser); repeatTrack = null;
+                entry = TakePlaybackEntry(repeatTrack, previousUser);
+                repeatTrack = null;
                 if (entry == null && _effects.ActiveCount == 0) { _playbackTask = Task.CompletedTask; return; }
                 _current = entry; _position = 0; _seek = null; _skipRequested = false; _skipVotes.Clear();
                 _trackCancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token); token = _trackCancellation.Token;
@@ -156,7 +165,15 @@ public sealed class MusicClientService : IAsyncDisposable
                 await using Stream pcm = await _tracks.OpenAsync(entry.Song, token);
                 token.ThrowIfCancellationRequested();
                 await EnsureVoiceAsync(entry.Channel, token);
-                lock (_sync) { _status = PlaybackStatus.Playing; _history.RemoveAll(s => s.Id == entry.Song.Id); _history.Insert(0, entry.Song); if (_history.Count > 50) _history.RemoveAt(50); }
+                lock (_sync)
+                {
+                    token.ThrowIfCancellationRequested();
+                    RememberPlaybackEntry(entry);
+                    _status = PlaybackStatus.Playing;
+                    _history.RemoveAll(s => s.Id == entry.Song.Id);
+                    _history.Insert(0, entry.Song);
+                    if (_history.Count > PlaybackHistoryLimit) _history.RemoveAt(PlaybackHistoryLimit);
+                }
                 LastError = null; LastErrorDetail = null; await music_view.UpdateMusicViewAsync();
                 await using Stream output = _voice!.CreatePcmStream();
                 byte[] buffer = new byte[3840];
@@ -175,7 +192,8 @@ public sealed class MusicClientService : IAsyncDisposable
                     int count = status == PlaybackStatus.Paused ? 0 : await pcm.ReadAtLeastAsync(buffer.AsMemory(), buffer.Length, throwOnEndOfStream: false, token);
                     if (count == 0 && status != PlaybackStatus.Paused) { completed = true; break; }
                     GuildMusicSettings settings = _settings;
-                    _effects.Mix(buffer, count, settings.Volume, settings.EffectsVolume, settings.DuckMusic);
+                    bool muted = _muted;
+                    _effects.Mix(buffer, count, muted ? 0 : settings.Volume, muted ? 0 : settings.EffectsVolume, settings.DuckMusic);
                     await output.WriteAsync(buffer, token);
                     lock (_sync) _position = pcm.Position;
                 }
@@ -197,7 +215,7 @@ public sealed class MusicClientService : IAsyncDisposable
                     if (completed && entry != null && !_skipRequested && !_stopping)
                     {
                         if (_repeat == "track") repeatTrack = entry;
-                        if (_repeat == "queue") Queue.Append(entry);
+                        if (_repeat == "queue" && _playbackIndex == _playbackOrder.Count - 1) Queue.Append(entry);
                     }
                     _current = null; _status = PlaybackStatus.None; _trackCancellation?.Dispose(); _trackCancellation = null;
                 }
@@ -210,6 +228,35 @@ public sealed class MusicClientService : IAsyncDisposable
             if (entry != null) previousUser = entry.RequestedBy;
             await music_view.UpdateMusicViewAsync();
         }
+    }
+
+    private QueueEntry? TakePlaybackEntry(QueueEntry? repeatTrack, ulong previousUser)
+    {
+        if (_previousRequested)
+        {
+            _previousRequested = false;
+            return _playbackOrder[--_playbackIndex];
+        }
+        if (repeatTrack != null) return repeatTrack;
+        if (_playbackIndex + 1 < _playbackOrder.Count) return _playbackOrder[++_playbackIndex];
+        return Queue.Take(_settings.FairQueue, previousUser);
+    }
+
+    private void RememberPlaybackEntry(QueueEntry entry)
+    {
+        if (_playbackIndex >= 0)
+        {
+            QueueEntry last = _playbackOrder[_playbackIndex];
+            if (last.Id == entry.Id) return;
+            if (last.Channel.Id != entry.Channel.Id)
+            {
+                _playbackOrder.Clear();
+                _playbackIndex = -1;
+            }
+        }
+        _playbackOrder.Add(entry);
+        if (_playbackOrder.Count > PlaybackHistoryLimit) _playbackOrder.RemoveAt(0);
+        _playbackIndex = _playbackOrder.Count - 1;
     }
 
     public static void ApplyVolume(byte[] buffer, int count, int volume)
@@ -252,6 +299,31 @@ public sealed class MusicClientService : IAsyncDisposable
         }
         await music_view.UpdateMusicViewAsync(); return OperationResult.Ok("Трек пропущен.", "TrackSkipped");
     }
+    public async Task<OperationResult> PreviousAsync(MusicActor actor)
+    {
+        var result = CheckDj(actor);
+        if (!result.Success) return result;
+        lock (_sync)
+        {
+            if (!CanGoPrevious)
+                return OperationResult.Fail("Предыдущий трек недоступен.") with { MessageKey = "PreviousTrackUnavailable" };
+            _previousRequested = true;
+            _skipRequested = true;
+            _trackCancellation!.Cancel();
+        }
+        await music_view.UpdateMusicViewAsync();
+        return OperationResult.Ok("Переход к предыдущему треку.", "PlayingPreviousTrack");
+    }
+
+    public OperationResult ToggleMute()
+    {
+        lock (_sync)
+        {
+            _muted = !_muted;
+            return _muted ? OperationResult.Ok("Звук выключен.", "AudioMuted") :
+                OperationResult.Ok("Звук включён.", "AudioUnmuted");
+        }
+    }
     public async Task<OperationResult> SeekAsync(MusicActor actor, double seconds)
     {
         var result = CheckDj(actor); if (!result.Success) return result;
@@ -276,7 +348,12 @@ public sealed class MusicClientService : IAsyncDisposable
     {
         var result = CheckDj(actor); if (!result.Success) return result;
         Task playback;
-        lock (_sync) { _stopping = true; Queue.Clear(); _effects.Stop(); _skipRequested = true; _trackCancellation?.Cancel(); playback = _playbackTask; }
+        lock (_sync)
+        {
+            _stopping = true; Queue.Clear(); _effects.Stop();
+            _previousRequested = false; _playbackOrder.Clear(); _playbackIndex = -1;
+            _skipRequested = true; _trackCancellation?.Cancel(); playback = _playbackTask;
+        }
         try
         {
             await playback;

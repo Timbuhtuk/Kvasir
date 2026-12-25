@@ -59,6 +59,9 @@ public sealed record ControlState
     public ChannelItem[] Channels { get; init; } = [];
     public ulong? VoiceChannelId { get; init; }
     public TrackItem? Current { get; init; }
+    public Guid? CurrentEntryId { get; init; }
+    public bool CanGoPrevious { get; init; }
+    public bool IsMuted { get; init; }
     public string Status { get; init; } = "None";
     public double Position { get; init; }
     public string Repeat { get; init; } = "off";
