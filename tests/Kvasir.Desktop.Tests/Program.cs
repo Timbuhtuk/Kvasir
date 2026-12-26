@@ -39,6 +39,7 @@ internal static class Program
         try
         {
             ConfigurationChecks(root);
+            YouTubeAuthenticationChecks(root);
             DataMigrationChecks(root);
             ProblemChecks();
             UpdatePackageChecks();
@@ -181,6 +182,16 @@ internal static class Program
             audioMode.SelectedValue = "disk";
             Check(!botConfig.ReadDecodeOnPlayback(), "Switching back saves disk mode");
 
+            var browser = (ComboBox)window.FindName("YouTubeBrowserBox");
+            var useBrowser = typeof(SettingsWindow).GetMethod("UseYouTubeBrowser_Click", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            Check(browser.SelectedValue is YouTubeAuthMode.Chrome && browser.Items.Count == 2,
+                "The browser picker defaults to Chrome and offers Edge");
+            useBrowser.Invoke(window, [window, new RoutedEventArgs()]);
+            Check(botConfig.ReadYouTubeAuthentication().Mode == YouTubeAuthMode.Chrome, "The settings action saves Chrome");
+            browser.SelectedValue = YouTubeAuthMode.Edge;
+            useBrowser.Invoke(window, [window, new RoutedEventArgs()]);
+            Check(botConfig.ReadYouTubeAuthentication().Mode == YouTubeAuthMode.Edge, "The settings action switches to Edge");
+
             var cache = (TextBox)window.FindName("CacheLimitBox");
             var owner = (TextBox)window.FindName("OwnerIdBox");
             var save = typeof(SettingsWindow).GetMethod("SaveParameters_Click", BindingFlags.NonPublic | BindingFlags.Instance)!;
@@ -228,6 +239,8 @@ internal static class Program
                 Check(localized.Title == "Kvasir settings" &&
                     ((TextBlock)localized.FindName("NotificationPositionValue")).Text == "Bottom center",
                     "Reopened settings reflect the saved language and notification position");
+                Check(((ComboBox)localized.FindName("YouTubeBrowserBox")).SelectedValue is YouTubeAuthMode.Edge,
+                    "Reopened settings restore the selected YouTube browser");
                 var main = new MainWindow();
                 using var viewModel = (ControlViewModel)main.DataContext;
                 Check(viewModel.Status == "Stopped" && ProblemCatalog.Describe("Выберите голосовой канал.").Action == ProblemAction.Channel,
@@ -293,6 +306,43 @@ internal static class Program
         }
     }
 
+    private static void YouTubeAuthenticationChecks(string root)
+    {
+        string configuration = Path.Combine(root, "youtube-test-configuration.json");
+        string file = Path.Combine(root, "test-cookies.txt");
+        File.WriteAllText(configuration, """{ "custom": true }""");
+        var store = new BotConfiguration(configuration);
+        Check(store.ReadYouTubeAuthentication() == new YouTubeAuthentication(), "Older configurations default to anonymous YouTube requests");
+
+        string source = "# Netscape HTTP Cookie File\n" +
+            "#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t0\tTEST\tyoutube-fixture\n" +
+            ".youtube.com.example.org\tTRUE\t/\tTRUE\t0\tTEST\tunrelated-fixture\n";
+        File.WriteAllText(file, source);
+        var selected = new YouTubeAuthentication(YouTubeAuthMode.CookiesFile, file);
+        store.SaveYouTubeAuthentication(selected);
+        Check(new BotConfiguration(configuration).ReadYouTubeAuthentication() == selected, "The file selection survives configuration reload");
+        string cookies = YouTubeCookieFile.ReadYouTubeCookies(file);
+        Check(cookies.Contains("#HttpOnly_.youtube.com") && !cookies.Contains("unrelated-fixture") &&
+            File.ReadAllText(file) == source, "The cookie jar filters unrelated domains and keeps the selected file intact");
+        string saved = File.ReadAllText(configuration);
+        Check(!saved.Contains("youtube-fixture") && saved.Contains("custom"), "Configuration stores only the path and preserves unrelated settings");
+
+        File.WriteAllText(file, "invalid cookie export");
+        try { store.SaveYouTubeAuthentication(selected); Check(false, "Invalid YouTube cookie file accepted"); }
+        catch (InvalidDataException) { Check(File.ReadAllText(configuration) == saved, "A failed selection leaves the existing configuration intact"); }
+
+        store.SaveYouTubeAuthentication(new(YouTubeAuthMode.Firefox));
+        Check(store.ReadYouTubeAuthentication() == new YouTubeAuthentication(YouTubeAuthMode.Firefox), "Firefox selection replaces the file mode");
+        store.SaveYouTubeAuthentication(new());
+        Check(store.ReadYouTubeAuthentication() == new YouTubeAuthentication() &&
+            !File.ReadAllText(configuration).Contains("cookies_file"), "Disabling authentication clears the saved path");
+        Check(ProblemCatalog.Describe("Для этого запроса проверьте настройки входа в YouTube.", "playback").Action ==
+            ProblemAction.YouTubeAuthentication, "A playback sign-in error opens the YouTube settings section");
+        var browserError = ProblemCatalog.Describe("Не удалось прочитать cookies браузера для YouTube.", "playback");
+        Check(browserError is { Code: "youtube-browser-auth", Action: ProblemAction.YouTubeAuthentication } &&
+            browserError.Recovery.Contains("cookies.txt"), "A browser access error points to the cookie file fallback");
+    }
+
     private static void ConfigurationChecks(string root)
     {
         string path = Path.Combine(root, "configuration.json");
@@ -341,7 +391,8 @@ internal static class Program
         var progress = new Progress<int>();
         string file = Path.Combine(source, "configuration.json");
         File.WriteAllText(file, JsonSerializer.Serialize(new { tokens = new[] { "fixture" }, music_client = new
-            { music_folder = Path.Combine(source, "music"), preferences_file = "appdata/prefs.json" }, custom = 12 }));
+            { music_folder = Path.Combine(source, "music"), preferences_file = "appdata/prefs.json" },
+            youtube_auth = new { mode = "cookies-file", cookies_file = Path.Combine(source, "appdata", "fixture") }, custom = 12 }));
         File.WriteAllText(Path.Combine(source, "appdata", "fixture"), "contents");
         using (location.OpenSession(false))
         using (location.OpenSession(false))
@@ -365,6 +416,8 @@ internal static class Program
         Check(config["music_client"]!["music_folder"]!.GetValue<string>() == Path.Combine(destination, "music") &&
             config["music_client"]!["preferences_file"]!.GetValue<string>() == "appdata/prefs.json" &&
             config["tokens"]![0]!.GetValue<string>() == "fixture" && config["custom"]!.GetValue<int>() == 12, "Migration rebases only local absolute paths");
+        Check(config["youtube_auth"]!["cookies_file"]!.GetValue<string>() == Path.Combine(destination, "appdata", "fixture"),
+            "Migration keeps the selected cookie file inside the relocated profile");
         Check(DataDirectoryMigration.Move(location, destination, source, progress) && location.Resolve() == source, "Data can be moved back to its default location");
     }
 

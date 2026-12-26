@@ -1,7 +1,7 @@
 using Kvasir.Desktop.Localization;
 namespace Kvasir.Desktop.Services;
 
-public enum ProblemAction { None, Token, Settings, Channel, Diagnostics }
+public enum ProblemAction { None, Token, Settings, Channel, Diagnostics, YouTubeAuthentication }
 public sealed record DesktopProblem(string Code, string Title, string Cause, string Recovery, ProblemAction Action = ProblemAction.None, string? ActionText = null);
 
 public static class ProblemCatalog
@@ -19,6 +19,8 @@ public static class ProblemCatalog
             else if (Has("DllNotFound", "Unable to load DLL") || (Has("FileNotFound", "Win32Exception", "not found", "не найден") && Has("ffmpeg", "yt-dlp", "opus.dll", "libdave.dll"))) code = "dependency";
             else if (Has("Выберите голосовой канал", "Сначала войдите в голосовой", "Голосовой канал изменился")) code = "voice-channel";
             else if (Has("FFmpeg не завершил обработку")) code = "conversion-timeout";
+            else if (Has("Не удалось прочитать cookies браузера для YouTube")) code = "youtube-browser-auth";
+            else if (Has("проверьте настройки входа в YouTube", "настройки входа или файл cookies YouTube")) code = "youtube-auth";
             else if (Has("Трек не найден", "источник недоступен", "Источник аудио недоступен", "неполный аудиофайл", "download", "загрузить", "video unavailable", "sign in", "audio stream")) code = "source";
             else if (Has("Missing Permissions", "Missing Access", "50013", "50001", "роль DJ") || (Has("403") && Has("NetCord", "Discord"))) code = "permissions";
             else if (Has("Timeout", "timed out", "TaskCanceledException", "Связь", "Ответ не получен", "HttpRequestException", "SocketException", "No such host", "NameResolution", "pipe", "Поток закрыт")) code = "connection";
@@ -43,6 +45,8 @@ public static class ProblemCatalog
             "source-timeout" => new(code, UiText.Get("SourceTimeoutTitle"), UiText.Get("SourceTimeoutCause"), UiText.Get("SourceTimeoutRecovery")),
             "conversion-timeout" => new(code, UiText.Get("ConversionTimeoutTitle"), UiText.Get("ConversionTimeoutCause"), UiText.Get("ConversionTimeoutRecovery"), ProblemAction.Diagnostics, UiText.Get("OpenService")),
             "source-restricted" => new(code, UiText.Get("SourceRestrictedTitle"), UiText.Get("SourceRestrictedCause"), UiText.Get("SourceRestrictedRecovery")),
+            "youtube-browser-auth" => new(code, UiText.Get("YouTubeAuthTitle"), UiText.Get("YouTubeBrowserAccessCause"), UiText.Get("YouTubeBrowserAccessRecovery"), ProblemAction.YouTubeAuthentication, UiText.Get("OpenSettings")),
+            "youtube-auth" => new(code, UiText.Get("YouTubeAuthTitle"), UiText.Get("YouTubeAuthProblemCause"), UiText.Get("YouTubeAuthProblemRecovery"), ProblemAction.YouTubeAuthentication, UiText.Get("OpenSettings")),
             "connection" => new(code, UiText.Get("ConnectionErrorTitle"), UiText.Get("ConnectionErrorCause"), UiText.Get("ConnectionErrorRecovery")),
             "intents" => new(code, UiText.Get("IntentsErrorTitle"), UiText.Get("IntentsErrorCause"), UiText.Get("IntentsErrorRecovery")),
             "input" => new(code, UiText.Get("InputErrorTitle"), text, UiText.Get("InputErrorRecovery")),

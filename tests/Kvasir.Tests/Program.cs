@@ -1,4 +1,5 @@
 using Kvasir.Media;
+using Kvasir.Configuration;
 using Application.Interfaces;
 using Application.Models;
 using Application.Services;
@@ -79,6 +80,18 @@ internal static partial class Program
             }
             TestQueue();
             TestYtDlpMetadata();
+            Check(YtDlpProcess.DescribeFailure("ERROR: Sign in to confirm your age.", isYouTube: true, authenticated: false).Code ==
+                "youtube-auth", "A YouTube sign-in challenge is surfaced as an authentication error");
+            Check(!YtDlpProcess.DescribeFailure("ERROR: test-session-value", isYouTube: true, authenticated: true)
+                .Message.Contains("test-session-value"), "Authenticated yt-dlp diagnostics do not copy stderr to the UI");
+            Check(YtDlpProcess.BrowserCookieSource(YouTubeAuthMode.Chrome) == "chrome" &&
+                YtDlpProcess.BrowserCookieSource(YouTubeAuthMode.Edge) == "edge",
+                "The selected browser maps to the bundled yt-dlp's cookie source");
+            foreach (string error in new[] { "Failed to decrypt with DPAPI", "Could not copy Chrome cookie database",
+                "Could not find edge cookies database" })
+                Check(YtDlpProcess.DescribeFailure(error, isYouTube: true, authenticated: true).Code ==
+                    "youtube-browser-auth", "Unavailable Chromium cookies are reported as a browser sign-in problem");
+            await TestYouTubeBrowserFallbackAsync();
             await TestSqliteUpgradeAsync(provider, root);
             await TestDiscordHostAsync(root);
             await TestDiscordRestAsync();
@@ -106,6 +119,31 @@ internal static partial class Program
         }
     }
     private static void SqliteClearPools() => Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+
+    private static async Task TestYouTubeBrowserFallbackAsync()
+    {
+        var blocked = new MediaSourceException("Browser cookies unavailable", "youtube-browser-auth");
+        List<bool> attempts = [];
+        string title = await YtDlpProcess.RetryBrowserRequestAsync(useBrowser =>
+        {
+            attempts.Add(useBrowser);
+            return useBrowser ? Task.FromException<string>(blocked) : Task.FromResult("Public fixture");
+        });
+        Check(title == "Public fixture" && attempts.SequenceEqual([true, false]),
+            "Browser cookie failure retries a public YouTube request anonymously");
+
+        try
+        {
+            await YtDlpProcess.RetryBrowserRequestAsync(useBrowser => Task.FromException<string>(useBrowser ? blocked :
+                new MediaSourceException("Sign-in required", "youtube-auth")));
+            Check(false, "A restricted source unexpectedly succeeded without browser cookies");
+        }
+        catch (MediaSourceException ex)
+        {
+            Check(ReferenceEquals(ex, blocked), "A restricted source retains the browser error and cookie-file recovery");
+        }
+    }
+
     private static async Task TestReleaseRegressionsAsync(ServiceProvider provider, string root)
     {
         var queue = new MusicQueue();

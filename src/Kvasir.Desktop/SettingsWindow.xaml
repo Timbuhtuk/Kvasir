@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="clr-namespace:Kvasir.Desktop.Localization"
+        xmlns:config="clr-namespace:Kvasir.Configuration;assembly=Kvasir.Configuration"
         xmlns:icons="clr-namespace:Kvasir.Desktop.Assets"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:tessera="clr-namespace:Tessera.WpfStyles.Controls;assembly=Tessera.WpfStyles"
@@ -162,6 +163,23 @@
                     <ComboBoxItem Tag="cpu" Content="{loc:Translate AudioConversionCpu}" />
                 </ComboBox>
                 <TextBlock Text="{loc:Translate AudioConversionHint}" Style="{StaticResource Ts.Hint}" Margin="0,0,0,12" />
+                <StackPanel x:Name="YouTubeAuthSection" Margin="0,0,0,14">
+                    <TextBlock Text="{loc:Translate YouTubeAuthTitle}" FontWeight="SemiBold" Margin="0,0,0,8" />
+                    <TextBlock Text="{loc:Translate YouTubeAuthHint}" Style="{StaticResource Ts.Hint}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                    <ComboBox x:Name="YouTubeBrowserBox" SelectedIndex="0" SelectedValuePath="Tag" Width="180"
+                              HorizontalAlignment="Left" Margin="0,0,0,8" AutomationProperties.Name="{loc:Translate YouTubeBrowser}">
+                        <ComboBoxItem Tag="{x:Static config:YouTubeAuthMode.Chrome}" Content="Google Chrome" />
+                        <ComboBoxItem Tag="{x:Static config:YouTubeAuthMode.Edge}" Content="Microsoft Edge" />
+                    </ComboBox>
+                    <WrapPanel>
+                        <Button x:Name="YouTubeOpenButton" Content="{loc:Translate YouTubeOpenInBrowser}" Click="OpenYouTubeInBrowser_Click" Style="{StaticResource ActionButton}" />
+                        <Button Content="{loc:Translate YouTubeUseBrowser}" Click="UseYouTubeBrowser_Click" Style="{StaticResource ActionButton}" />
+                        <Button Content="{loc:Translate YouTubeChooseCookies}" Click="ChooseYouTubeCookies_Click" Style="{StaticResource ActionButton}" />
+                        <Button Content="{loc:Translate YouTubeDisableAuth}" Click="DisableYouTubeAuth_Click" Style="{StaticResource ActionButton}" />
+                    </WrapPanel>
+                    <TextBlock x:Name="YouTubeAuthStatus" Style="{StaticResource Ts.Hint}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                    <TextBlock x:Name="YouTubeAuthMessage" Style="{StaticResource Ts.Hint}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                </StackPanel>
                 <Expander Header="{loc:Translate BotParameters}" Margin="0,0,0,12" Foreground="{DynamicResource Ts.Text}">
                     <StackPanel x:Name="BotParametersForm" Margin="12,4,0,4">
                         <TextBlock Text="{loc:Translate BotOwnerId}" Margin="0,8,0,3" />

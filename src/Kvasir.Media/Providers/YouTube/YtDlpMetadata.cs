@@ -15,7 +15,7 @@ public static class YtDlpMetadata
         return $"https://www.youtube.com/playlist?list={id}";
     }
 
-    private static bool IsYoutube(Uri address) => address.Scheme is "https" or "http" &&
+    internal static bool IsYoutube(Uri address) => address.Scheme is "https" or "http" &&
         (address.Host.Equals("youtu.be", StringComparison.OrdinalIgnoreCase) ||
          address.Host.Equals("youtube.com", StringComparison.OrdinalIgnoreCase) ||
          address.Host.EndsWith(".youtube.com", StringComparison.OrdinalIgnoreCase));
@@ -27,9 +27,10 @@ public static class YtDlpMetadata
         if (url && !youtube) throw new MediaSourceException("Этот источник не поддерживается. Используйте ссылку YouTube или название трека.");
         bool playlist = youtube && address!.AbsolutePath.TrimEnd('/').Equals("/playlist", StringComparison.OrdinalIgnoreCase);
         System.Diagnostics.Trace.WriteLine("yt-dlp: metadata request started");
-        string json = await YtDlpProcess.RunAsync(["--ignore-config", "--dump-single-json", "--skip-download", "--flat-playlist",
-            playlist ? "--yes-playlist" : "--no-playlist", "--playlist-items", titleOnly ? "1" : "1:1001", "--socket-timeout", "12", "--retries", "1", "--extractor-retries", "1", "--",
-            youtube ? query : "ytsearch1:" + query], TimeSpan.FromSeconds(50));
+        string json = await YtDlpProcess.RunWithYouTubeAuthenticationAsync(youtube ? query : "ytsearch1:" + query,
+            ["--ignore-config", "--dump-single-json", "--skip-download", "--flat-playlist",
+            playlist ? "--yes-playlist" : "--no-playlist", "--playlist-items", titleOnly ? "1" : "1:1001",
+            "--socket-timeout", "12", "--retries", "1", "--extractor-retries", "1"], TimeSpan.FromSeconds(50));
         System.Diagnostics.Trace.WriteLine("yt-dlp: metadata received");
         return Parse(json);
     }

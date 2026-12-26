@@ -94,8 +94,9 @@ public class AudioDownloaderService(MediaActivity? activity = null)
         try
         {
             operation.Report(MediaStage.Connecting, "yt-dlp");
-            await YtDlpProcess.RunAsync(["--ignore-config", "--no-playlist", "--newline", "--progress", "--progress-template", "download:kvasir %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s", "--format", "bestaudio", "--output", temporary,
-                "--socket-timeout", "12", "--retries", "1", "--extractor-retries", "1", "--", videoLink], TimeSpan.FromSeconds(90), cancellationToken, line =>
+            await YtDlpProcess.RunWithYouTubeAuthenticationAsync(videoLink,
+                ["--ignore-config", "--no-playlist", "--newline", "--progress", "--progress-template", "download:kvasir %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s", "--format", "bestaudio", "--output", temporary,
+                "--socket-timeout", "12", "--retries", "1", "--extractor-retries", "1"], TimeSpan.FromSeconds(90), cancellationToken, line =>
                 {
                     string[] fields = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                     if (fields.Length != 4 || fields[0] != "kvasir" || !long.TryParse(fields[1], out long bytes)) return;

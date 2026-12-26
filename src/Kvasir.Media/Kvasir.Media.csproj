@@ -8,6 +8,7 @@
 
 
   <ItemGroup>
+    <ProjectReference Include="..\Kvasir.Configuration\Kvasir.Configuration.csproj" />
     <InternalsVisibleTo Include="Kvasir.Tests" />
     <PackageReference Include="Microsoft.Extensions.Configuration" Version="10.0.11" />
     <PackageReference Include="SpotifyAPI.Web" Version="7.4.2" />

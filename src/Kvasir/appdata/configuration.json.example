@@ -1,6 +1,9 @@
 ﻿{
   "tokens": [],
   "owner_id": "",
+  "youtube_auth": {
+    "mode": "anonymous"
+  },
   "music_client": {
     "music_folder": "music",
     "decode_on_playback": false,

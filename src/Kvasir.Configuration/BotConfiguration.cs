@@ -54,6 +54,56 @@ public sealed class BotConfiguration(string? path = null)
     public void SaveDecodeOnPlayback(bool enabled) =>
         Update(root => Section(root, "music_client")[DecodeOnPlaybackKey] = enabled);
 
+    public YouTubeAuthentication ReadYouTubeAuthentication()
+    {
+        if (Read()["youtube_auth"] is not { } section) return new();
+        if (section is not JsonObject auth) throw new JsonException("Неверный раздел входа в YouTube.");
+        string? ReadOption(string key) => auth[key] switch
+        {
+            null => null,
+            JsonValue value when value.TryGetValue<string>(out string? text) => text,
+            _ => throw new JsonException("Неверная настройка входа в YouTube."),
+        };
+        return ReadOption("mode") switch
+        {
+            null or "anonymous" => new(),
+            "chrome" => new(YouTubeAuthMode.Chrome),
+            "edge" => new(YouTubeAuthMode.Edge),
+            "firefox" => new(YouTubeAuthMode.Firefox),
+            "cookies-file" => new(YouTubeAuthMode.CookiesFile, ReadOption("cookies_file")),
+            _ => throw new JsonException("Неизвестный режим входа в YouTube."),
+        };
+    }
+
+    public void SaveYouTubeAuthentication(YouTubeAuthentication authentication)
+    {
+        string? path = null;
+        if (authentication.Mode == YouTubeAuthMode.CookiesFile)
+        {
+            if (authentication.CookiesFile is not { Length: > 0 } file || !Path.IsPathFullyQualified(file))
+                throw new ArgumentException("Укажите полный путь к файлу cookies.");
+            path = Path.GetFullPath(file);
+            YouTubeCookieFile.ReadYouTubeCookies(path);
+        }
+
+        string mode = authentication.Mode switch
+        {
+            YouTubeAuthMode.Anonymous => "anonymous",
+            YouTubeAuthMode.Chrome => "chrome",
+            YouTubeAuthMode.Edge => "edge",
+            YouTubeAuthMode.Firefox => "firefox",
+            YouTubeAuthMode.CookiesFile => "cookies-file",
+            _ => throw new ArgumentOutOfRangeException(nameof(authentication)),
+        };
+        Update(root =>
+        {
+            var auth = Section(root, "youtube_auth");
+            auth["mode"] = mode;
+            if (path == null) auth.Remove("cookies_file");
+            else auth["cookies_file"] = path;
+        });
+    }
+
     public BotSettings ReadSettings()
     {
         var root = Read();

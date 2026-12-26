@@ -64,9 +64,12 @@ public partial class MainWindow : Window
 
     private async void Start_Click(object sender, RoutedEventArgs e) => await _viewModel.StartAsync();
     private async void Stop_Click(object sender, RoutedEventArgs e) => await _viewModel.StopAsync();
-    private async void Settings_Click(object sender, RoutedEventArgs e)
+    private async void Settings_Click(object sender, RoutedEventArgs e) => await ShowSettingsAsync();
+
+    private async Task ShowSettingsAsync(bool showYouTubeAuthentication = false)
     {
         var settings = new SettingsWindow { Owner = this };
+        if (showYouTubeAuthentication) settings.ShowYouTubeAuthentication();
         settings.NotificationPositionChanged += position => Notifications.Placement = position;
         settings.AutoCheckUpdatesChanged += SetAutomaticUpdateChecks;
         settings.ShowAvailableRelease(_availableRelease);
@@ -399,6 +402,7 @@ public partial class MainWindow : Window
             if (dialog.ShowDialog() == true)
             {
                 if (problem.Action == ProblemAction.Settings) Settings_Click(this, new RoutedEventArgs());
+                if (problem.Action == ProblemAction.YouTubeAuthentication) await ShowSettingsAsync(showYouTubeAuthentication: true);
                 if (problem.Action == ProblemAction.Diagnostics) _viewModel.ViewIndex = 2;
                 if (problem.Action == ProblemAction.Channel) { VoiceChannelBox.Focus(); VoiceChannelBox.IsDropDownOpen = true; }
             }

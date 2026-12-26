@@ -126,6 +126,9 @@ internal static class DataDirectoryMigration
         if (root["music_client"] is JsonObject music)
             foreach (string key in new[] { "music_folder", "preferences_file" })
                 if (music[key]?.GetValue<string>() is string path && Rebase(path) != path) music[key] = Rebase(path);
+        if (root["youtube_auth"] is JsonObject auth && auth["cookies_file"] is JsonValue cookiesPath &&
+            cookiesPath.TryGetValue<string>(out string? cookies) && cookies != null && Rebase(cookies) != cookies)
+            auth["cookies_file"] = Rebase(cookies);
         if (root["connection_string"]?.GetValue<string>() is string connection)
         {
             var builder = new DbConnectionStringBuilder { ConnectionString = connection };

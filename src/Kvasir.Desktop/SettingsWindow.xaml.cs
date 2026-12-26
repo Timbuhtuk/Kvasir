@@ -34,6 +34,7 @@ public partial class SettingsWindow : Window
         InitializeComponent();
         LoadParameters();
         LoadAudioConversion();
+        LoadYouTubeAuthentication();
         LanguageBox.SelectedValue = _preferences.Language;
         UpdateLanguageHint();
         ConfigureNotificationPositions();

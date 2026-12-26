@@ -1,6 +1,25 @@
 {
   "releases": [
     {
+      "version": "1.7.0",
+      "title": {
+        "ru": "Вход в YouTube",
+        "en": "YouTube sign-in"
+      },
+      "notes": {
+        "ru": [
+          "В настройках Kvasir можно подключить сеанс YouTube из Google Chrome или Microsoft Edge либо выбрать файл cookies.txt в формате Netscape.",
+          "Выбранный сеанс применяется к новым запросам поиска и загрузки, в том числе из Discord. Настройка сохраняется без перезапуска бота.",
+          "Если yt-dlp не может прочитать cookies браузера, Kvasir повторяет запрос без входа. Если YouTube требует авторизацию, из сообщения об ошибке можно открыть настройку cookies.txt."
+        ],
+        "en": [
+          "Kvasir settings can use a YouTube session from Google Chrome or Microsoft Edge, or a Netscape-format cookies.txt file.",
+          "The selected session applies to new search and download requests, including requests from Discord. Changes take effect without restarting the bot.",
+          "If yt-dlp cannot read the browser cookies, Kvasir retries without signing in. If YouTube requires authentication, the error opens settings where you can select a cookies.txt file."
+        ]
+      }
+    },
+    {
       "version": "1.6.0",
       "title": {
         "ru": "Медиаклавиши и переход к предыдущему треку",
