@@ -92,6 +92,7 @@ internal static partial class Program
                 Check(YtDlpProcess.DescribeFailure(error, isYouTube: true, authenticated: true).Code ==
                     "youtube-browser-auth", "Unavailable Chromium cookies are reported as a browser sign-in problem");
             await TestYouTubeBrowserFallbackAsync();
+            await TestYouTubeAudioRequestsAsync();
             await TestSqliteUpgradeAsync(provider, root);
             await TestDiscordHostAsync(root);
             await TestDiscordRestAsync();
@@ -142,6 +143,34 @@ internal static partial class Program
         {
             Check(ReferenceEquals(ex, blocked), "A restricted source retains the browser error and cookie-file recovery");
         }
+    }
+
+    private static async Task TestYouTubeAudioRequestsAsync()
+    {
+        List<bool> attempts = [];
+        string audio = await YtDlpProcess.RunAudioRequestAsync(authenticated =>
+        {
+            attempts.Add(authenticated);
+            return Task.FromResult("Public audio");
+        });
+        Check(audio == "Public audio" && attempts.SequenceEqual([false]),
+            "Public audio uses the anonymous format when YouTube login is configured");
+
+        foreach (string code in new[] { "youtube-auth", "youtube-format", "youtube-forbidden" })
+        {
+            attempts.Clear();
+            audio = await YtDlpProcess.RunAudioRequestAsync(authenticated =>
+            {
+                attempts.Add(authenticated);
+                return authenticated ? Task.FromResult("Authorized audio") :
+                    Task.FromException<string>(new MediaSourceException("Audio unavailable without sign-in", code));
+            });
+            Check(audio == "Authorized audio" && attempts.SequenceEqual([false, true]),
+                "YouTube retries an unavailable anonymous audio stream with the configured session");
+        }
+        Check(YtDlpProcess.DescribeFailure("Requested format is not available", isYouTube: true, authenticated: true).Code == "youtube-format" &&
+            YtDlpProcess.DescribeFailure("HTTP Error 403", isYouTube: true, authenticated: true).Code == "youtube-forbidden",
+            "Missing formats and refused streams have specific diagnostics even with cookies");
     }
 
     private static async Task TestReleaseRegressionsAsync(ServiceProvider provider, string root)

@@ -7,7 +7,7 @@ namespace Kvasir.Media;
 internal static class YtDlpProcess
 {
     public static async Task<string> RunWithYouTubeAuthenticationAsync(string input, string[] arguments, TimeSpan limit,
-        CancellationToken cancellationToken = default, Action<string>? onOutput = null)
+        CancellationToken cancellationToken = default, Action<string>? onOutput = null, bool preferAnonymous = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         bool isYouTube = input.StartsWith("ytsearch1:", StringComparison.Ordinal);
@@ -19,47 +19,67 @@ internal static class YtDlpProcess
         }
         if (!isYouTube) return await RunAsync([.. arguments, "--", input], limit, cancellationToken, onOutput);
 
-        string? temporary = null;
+        YouTubeAuthentication settings;
         try
         {
-            string[] authentication;
-            string? browser;
+            var store = new BotConfiguration();
+            settings = File.Exists(store.FilePath) ? store.ReadYouTubeAuthentication() : new();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            throw new MediaSourceException("Не удалось прочитать настройки входа в YouTube.", "youtube-auth");
+        }
+
+        string? browser = BrowserCookieSource(settings.Mode);
+        async Task<string> RequestAsync(bool useAuthentication)
+        {
+            if (!useAuthentication)
+                return await RunAsync([.. arguments, "--", input], limit, cancellationToken, onOutput, isYouTube: true);
+
+            string? temporary = null;
             try
             {
-                var store = new BotConfiguration();
-                var settings = File.Exists(store.FilePath) ? store.ReadYouTubeAuthentication() : new YouTubeAuthentication();
-                authentication = [];
-                browser = BrowserCookieSource(settings.Mode);
+                string[] authentication;
                 if (browser != null)
                     authentication = ["--cookies-from-browser", browser];
-                else if (settings.Mode == YouTubeAuthMode.CookiesFile)
+                else
                 {
-                    if (settings.CookiesFile is not { Length: > 0 } file || !Path.IsPathFullyQualified(file))
-                        throw new InvalidDataException();
-                    string cookies = YouTubeCookieFile.ReadYouTubeCookies(file);
-                    // yt-dlp writes back to its cookie jar, so each request gets its own copy.
-                    temporary = Path.GetTempFileName();
-                    File.WriteAllText(temporary, cookies);
-                    authentication = ["--cookies", temporary];
+                    try
+                    {
+                        if (settings.CookiesFile is not { Length: > 0 } file || !Path.IsPathFullyQualified(file))
+                            throw new InvalidDataException();
+                        string cookies = YouTubeCookieFile.ReadYouTubeCookies(file);
+                        // yt-dlp writes back to its cookie jar, so each request gets its own copy.
+                        temporary = Path.GetTempFileName();
+                        File.WriteAllText(temporary, cookies);
+                        authentication = ["--cookies", temporary];
+                    }
+                    catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+                    {
+                        throw new MediaSourceException("Не удалось прочитать файл cookies YouTube.", "youtube-auth");
+                    }
                 }
+                return await RunAsync([.. arguments, .. authentication, "--use-extractors", "(?i)youtube.*", "--", input],
+                    limit, cancellationToken, onOutput, isYouTube: true, authenticated: true);
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or ArgumentException)
+            finally
             {
-                throw new MediaSourceException("Не удалось прочитать настройки входа или файл cookies YouTube.", "youtube-auth");
+                if (temporary != null) File.Delete(temporary);
             }
-
-            if (authentication.Length > 0) authentication = [.. authentication, "--use-extractors", "(?i)youtube.*"];
-            Task<string> RequestAsync(bool useAuthentication) =>
-                RunAsync([.. arguments, .. (useAuthentication ? authentication : []), "--", input],
-                    limit, cancellationToken, onOutput, isYouTube: true, authenticated: useAuthentication);
-
-            return browser == null
-                ? await RequestAsync(authentication.Length > 0)
-                : await RetryBrowserRequestAsync(RequestAsync);
         }
-        finally
+
+        if (settings.Mode == YouTubeAuthMode.Anonymous) return await RequestAsync(false);
+        if (preferAnonymous) return await RunAudioRequestAsync(RequestAsync);
+        return browser == null ? await RequestAsync(true) : await RetryBrowserRequestAsync(RequestAsync);
+    }
+
+    internal static async Task<string> RunAudioRequestAsync(Func<bool, Task<string>> request)
+    {
+        // A signed-in session can return fewer audio formats than a public request.
+        try { return await request(false); }
+        catch (MediaSourceException error) when (error.Code is "youtube-auth" or "youtube-format" or "youtube-forbidden")
         {
-            if (temporary != null) File.Delete(temporary);
+            return await request(true);
         }
     }
 
@@ -132,9 +152,13 @@ internal static class YtDlpProcess
             Has("Could not copy") && Has("cookie database") || Has("Could not find") && Has("cookies database")))
             return new("Не удалось прочитать cookies браузера для YouTube.", "youtube-browser-auth");
 
-        if (isYouTube && (Has("sign in") || Has("login required") || Has("age-restricted") ||
+        if (isYouTube && (Has("sign in") || Has("login required") || Has("age-restricted") || Has("private video") ||
             Has("cookies") && (Has("firefox") || Has("expired") || Has("no longer valid"))))
             return new("Для этого запроса проверьте настройки входа в YouTube.", "youtube-auth");
+        if (isYouTube && (Has("Requested format is not available") || Has("No video formats found")))
+            return new("YouTube не предоставил доступный аудиоформат.", "youtube-format");
+        if (isYouTube && Has("HTTP Error 403"))
+            return new("YouTube отклонил запрос аудиопотока (HTTP 403).", "youtube-forbidden");
 
         string code = Has("sign in") || Has("confirm you're not a bot") ? "source-restricted" : "source";
         return new(authenticated ? "YouTube не смог обработать запрос." : "Не удалось получить источник через yt-dlp. " + detail, code);

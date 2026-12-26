@@ -1,6 +1,23 @@
 {
   "releases": [
     {
+      "version": "1.7.1",
+      "title": {
+        "ru": "Исправление воспроизведения YouTube",
+        "en": "YouTube playback fix"
+      },
+      "notes": {
+        "ru": [
+          "Подготовка аудио сначала запрашивает публичный поток. Kvasir подключает выбранный сеанс, когда YouTube требует вход, не предлагает аудиоформат или отклоняет запрос потока.",
+          "Диагностика различает отсутствие аудиоформата и отказ YouTube в доступе к потоку."
+        ],
+        "en": [
+          "Audio preparation requests the public stream first. Kvasir uses the selected session when YouTube asks for sign-in, offers no audio format, or refuses the stream request.",
+          "Diagnostics distinguish missing audio formats from a refused YouTube stream."
+        ]
+      }
+    },
+    {
       "version": "1.7.0",
       "title": {
         "ru": "Вход в YouTube",
