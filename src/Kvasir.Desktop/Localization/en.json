@@ -82,6 +82,8 @@
   "YouTubeAudioFormatCause": "YouTube did not provide an available audio format.",
   "YouTubeAudioForbiddenCause": "YouTube denied the audio stream request (HTTP 403).",
   "YouTubeAudioRecovery": "Check that the video is available in your browser. If it requires sign-in, check the selected YouTube session and try again.",
+  "YouTubeRateLimitCause": "YouTube is limiting the request rate.",
+  "YouTubeRateLimitRecovery": "Wait a bit, then try again.",
   "SaveAudioConversionFailed": "Could not save audio conversion settings.",
   "BotConfiguration": "Bot configuration",
   "BotConnectionLost": "Lost connection to the bot. Check the current state before retrying. ",

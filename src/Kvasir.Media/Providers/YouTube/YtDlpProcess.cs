@@ -33,6 +33,7 @@ internal static class YtDlpProcess
         string? browser = BrowserCookieSource(settings.Mode);
         async Task<string> RequestAsync(bool useAuthentication)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!useAuthentication)
                 return await RunAsync([.. arguments, "--", input], limit, cancellationToken, onOutput, isYouTube: true);
 
@@ -77,9 +78,17 @@ internal static class YtDlpProcess
     {
         // A signed-in session can return fewer audio formats than a public request.
         try { return await request(false); }
-        catch (MediaSourceException error) when (error.Code is "youtube-auth" or "youtube-format" or "youtube-forbidden")
+        catch (MediaSourceException anonymousError) when (anonymousError.Code is
+            "youtube-auth" or "youtube-format" or "youtube-forbidden" or "source" or "source-timeout")
         {
-            return await request(true);
+            try { return await request(true); }
+            catch (MediaSourceException signedInError) when (signedInError.Code is "source" or "source-timeout" ||
+                signedInError.Code == "youtube-format" && anonymousError.Code == "youtube-forbidden" ||
+                (signedInError.Code is "youtube-auth" or "youtube-browser-auth") && anonymousError.Code != "youtube-auth")
+            {
+                // Keep the anonymous diagnostic when sign-in failed without explaining the source error.
+            }
+            throw;
         }
     }
 
@@ -98,6 +107,7 @@ internal static class YtDlpProcess
     public static async Task<string> RunAsync(IEnumerable<string> arguments, TimeSpan limit, CancellationToken cancellationToken = default,
         Action<string>? onOutput = null, bool isYouTube = false, bool authenticated = false)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         string executable = MediaTools.RuntimeFile("yt-dlp.exe");
         if (!File.Exists(executable)) throw new FileNotFoundException("Не найден yt-dlp.exe.", executable);
         var info = new ProcessStartInfo(executable)
@@ -148,11 +158,13 @@ internal static class YtDlpProcess
     internal static MediaSourceException DescribeFailure(string detail, bool isYouTube, bool authenticated)
     {
         bool Has(string value) => detail.Contains(value, StringComparison.OrdinalIgnoreCase);
+        if (isYouTube && (Has("HTTP Error 429") || Has("HTTP 429") || Has("429: Too Many Requests")))
+            return new("YouTube временно ограничил запросы (HTTP 429).", "youtube-rate-limited");
         if (isYouTube && authenticated && (Has("Failed to decrypt with DPAPI") || Has("app-bound encryption") ||
             Has("Could not copy") && Has("cookie database") || Has("Could not find") && Has("cookies database")))
             return new("Не удалось прочитать cookies браузера для YouTube.", "youtube-browser-auth");
 
-        if (isYouTube && (Has("sign in") || Has("login required") || Has("age-restricted") || Has("private video") ||
+        if (isYouTube && (Has("sign in") || Has("confirm you're not a bot") || Has("login required") || Has("age-restricted") || Has("private video") ||
             Has("cookies") && (Has("firefox") || Has("expired") || Has("no longer valid"))))
             return new("Для этого запроса проверьте настройки входа в YouTube.", "youtube-auth");
         if (isYouTube && (Has("Requested format is not available") || Has("No video formats found")))

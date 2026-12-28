@@ -1,6 +1,25 @@
 {
   "releases": [
     {
+      "version": "1.7.2",
+      "title": {
+        "ru": "Исправление загрузки с YouTube",
+        "en": "YouTube download fix"
+      },
+      "notes": {
+        "ru": [
+          "Kvasir повторяет загрузку с настроенным входом после общего сбоя yt-dlp или тайм-аута анонимного запроса.",
+          "В комплект входит Deno, чтобы yt-dlp мог получать аудиоформаты YouTube после входа.",
+          "При ограничении частоты запросов YouTube (HTTP 429) Kvasir показывает отдельное сообщение."
+        ],
+        "en": [
+          "Kvasir retries with the configured YouTube session after a generic yt-dlp error or an anonymous request timeout.",
+          "Deno is bundled so yt-dlp can resolve YouTube audio formats when signed in.",
+          "Kvasir shows a dedicated message when YouTube rate-limits requests (HTTP 429)."
+        ]
+      }
+    },
+    {
       "version": "1.7.1",
       "title": {
         "ru": "Исправление воспроизведения YouTube",

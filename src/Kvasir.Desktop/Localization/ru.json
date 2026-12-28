@@ -82,6 +82,8 @@
   "YouTubeAudioFormatCause": "YouTube не предоставил доступный аудиоформат.",
   "YouTubeAudioForbiddenCause": "YouTube отклонил запрос аудиопотока (HTTP 403).",
   "YouTubeAudioRecovery": "Проверьте, что видео доступно в браузере. Если для него нужен вход, проверьте выбранный сеанс YouTube и повторите запрос.",
+  "YouTubeRateLimitCause": "YouTube ограничил частоту запросов.",
+  "YouTubeRateLimitRecovery": "Подождите немного и повторите попытку.",
   "SaveAudioConversionFailed": "Не удалось сохранить настройки конвертации.",
   "BotConfiguration": "Конфигурация бота",
   "BotConnectionLost": "Связь с ботом прервалась. Проверьте состояние перед повтором команды. ",

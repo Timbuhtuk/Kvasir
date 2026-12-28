@@ -380,6 +380,7 @@ src/Kvasir/appdata/ffmpeg.exe
 src/Kvasir/appdata/ffplay.exe
 src/Kvasir/appdata/ffprobe.exe
 src/Kvasir/appdata/yt-dlp.exe
+src/Kvasir/appdata/deno.exe
 src/Kvasir/appdata/configuration.json
 src/Kvasir/appdata/youtubeCookies.txt
 src/Kvasir/appdata/DiscordMusicDB.db

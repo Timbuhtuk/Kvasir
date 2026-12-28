@@ -103,7 +103,7 @@ jobs:
       run: |
         $licenses = New-Item -ItemType Directory -Path 'artifacts/publish/win-x64/bot/licenses' -Force
         Get-ChildItem -LiteralPath artifacts/release-media -File |
-          Where-Object Name -Match '^(FFmpeg-|yt-dlp-)' |
+          Where-Object Name -Match '^(FFmpeg-|yt-dlp-|Deno-)' |
           Copy-Item -Destination $licenses.FullName
 
     - name: Publish standalone EXE

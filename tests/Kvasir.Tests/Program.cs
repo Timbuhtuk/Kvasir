@@ -156,18 +156,85 @@ internal static partial class Program
         Check(audio == "Public audio" && attempts.SequenceEqual([false]),
             "Public audio uses the anonymous format when YouTube login is configured");
 
-        foreach (string code in new[] { "youtube-auth", "youtube-format", "youtube-forbidden" })
+        var unavailable = YtDlpProcess.DescribeFailure("ERROR: [youtube] Video unavailable", isYouTube: true, authenticated: false);
+        foreach (var failure in new[]
+        {
+            new MediaSourceException("Sign-in required", "youtube-auth"),
+            new MediaSourceException("No audio format", "youtube-format"),
+            new MediaSourceException("Download forbidden", "youtube-forbidden"),
+            new MediaSourceException("Request timed out", "source-timeout"),
+            unavailable,
+        })
         {
             attempts.Clear();
             audio = await YtDlpProcess.RunAudioRequestAsync(authenticated =>
             {
                 attempts.Add(authenticated);
-                return authenticated ? Task.FromResult("Authorized audio") :
-                    Task.FromException<string>(new MediaSourceException("Audio unavailable without sign-in", code));
+                return authenticated ? Task.FromResult("Authorized audio") : Task.FromException<string>(failure);
             });
             Check(audio == "Authorized audio" && attempts.SequenceEqual([false, true]),
-                "YouTube retries an unavailable anonymous audio stream with the configured session");
+                "YouTube retries an unavailable anonymous audio stream with the configured session: " + failure.Code);
         }
+
+        var browserError = new MediaSourceException("Could not read browser cookies", "youtube-browser-auth");
+        var signIn = new MediaSourceException("Sign-in required", "youtube-auth");
+        var forbidden = new MediaSourceException("Stream request refused", "youtube-forbidden");
+        var noFormat = new MediaSourceException("No audio format", "youtube-format");
+        var signedInError = YtDlpProcess.DescribeFailure("ERROR: test-session-value", isYouTube: true, authenticated: true);
+        foreach (var (first, second, expected) in new[]
+        {
+            (unavailable, browserError, unavailable),
+            (unavailable, signedInError, unavailable),
+            (forbidden, noFormat, forbidden),
+            (signIn, browserError, browserError),
+        })
+        {
+            try
+            {
+                await YtDlpProcess.RunAudioRequestAsync(authenticated => Task.FromException<string>(authenticated ? second : first));
+                Check(false, "Two failed requests must report a source error");
+            }
+            catch (MediaSourceException ex)
+            {
+                Check(ReferenceEquals(ex, expected), "YouTube retains the more useful diagnostic after both modes fail");
+            }
+        }
+
+        var limited = YtDlpProcess.DescribeFailure("ERROR: HTTP Error 429: Too Many Requests", isYouTube: true, authenticated: false);
+        attempts.Clear();
+        try
+        {
+            await YtDlpProcess.RunAudioRequestAsync(authenticated =>
+            {
+                attempts.Add(authenticated);
+                return Task.FromException<string>(limited);
+            });
+            Check(false, "A rate-limited request must report a source error");
+        }
+        catch (MediaSourceException ex)
+        {
+            Check(ex.Code == "youtube-rate-limited" && attempts.SequenceEqual([false]),
+                "YouTube does not retry immediately with the configured session after HTTP 429");
+        }
+
+        using var canceled = new CancellationTokenSource();
+        canceled.Cancel();
+        attempts.Clear();
+        try
+        {
+            await YtDlpProcess.RunAudioRequestAsync(authenticated =>
+            {
+                attempts.Add(authenticated);
+                return Task.FromCanceled<string>(canceled.Token);
+            });
+            Check(false, "Canceled playback must propagate cancellation");
+        }
+        catch (OperationCanceledException ex)
+        {
+            Check(ex.CancellationToken == canceled.Token && attempts.SequenceEqual([false]),
+                "YouTube cancellation does not trigger a retry");
+        }
+
         Check(YtDlpProcess.DescribeFailure("Requested format is not available", isYouTube: true, authenticated: true).Code == "youtube-format" &&
             YtDlpProcess.DescribeFailure("HTTP Error 403", isYouTube: true, authenticated: true).Code == "youtube-forbidden",
             "Missing formats and refused streams have specific diagnostics even with cookies");
