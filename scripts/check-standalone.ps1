@@ -57,9 +57,9 @@ $exe = (Resolve-Path -LiteralPath $Executable).Path
         $previousPath = $env:Path
         try {
             $env:Path = ''
-            $PSNativeCommandUseErrorActionPreference = $false
-            # With no URL, yt-dlp prints runtime discovery and exits without contacting a source.
-            $diagnostics = & $ytDlp --ignore-config --verbose 2>&1
+            # Listing impersonation targets prints runtime discovery without contacting a source.
+            $diagnostics = & $ytDlp --ignore-config --verbose --list-impersonate-targets 2>&1
+            if ($LASTEXITCODE -ne 0) { throw 'Bundled yt-dlp could not report its runtime configuration.' }
             if (-not ($diagnostics -match '^\[debug\] JS runtimes: deno-')) {
                 throw 'Bundled yt-dlp did not discover Deno beside it.'
             }
